@@ -1,35 +1,15 @@
-# VRSpoof 1.3.0
+# VRSpoof 1.5.0 by sy
 
-Author: **sy**
+If the plugin card still says **by dj** or does not say **1.5.0**, you are running an old file from GitHub. Replace both root files and reinstall.
 
-Fade-accurate device spoof for Endcord Mobile (Vendetta/Bunny/Revenge compatible).
-
-## Profiles (from fade spoofer)
-
-| key | shows as |
-|-----|----------|
-| vr / quest / quest2 / quest3 | Discord VR (os=android, browser=Discord VR) |
-| mobile / android / phone | Android |
-| ios / iphone / ipad | iOS |
-| desktop / windows / macos / linux | Desktop client |
-| web / browser | Discord Web |
-| console / xbox / playstation / ps | Embedded console |
-
-VR headset icon only appears when `os=android` + `browser=Discord VR` — forced on all VR keys.
+## Must be at repo root
+- index.js
+- manifest.json
 
 ## Install
-
-Repo root must contain:
-
-- `index.js`
-- `manifest.json`
-
-```
-https://raw.githubusercontent.com/nqxw/vrspoof/main/
-```
-
-Remove old install → reinstall → enable → pick profile → **full restart**.
-
-## Enable fix
-
-No `import` statements. Endcord evals plugin code as a function body; ESM imports caused the toggle to snap off.
+1. Delete VRSpoof in Endcord
+2. Install `https://raw.githubusercontent.com/nqxw/vrspoof/main/`
+3. Confirm card: **by sy** and description contains **1.5.0**
+4. Enable (toast should appear)
+5. Open wrench → pick profile
+6. Force-stop Discord → reopen
