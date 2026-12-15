@@ -1,6 +1,6 @@
 {
   "name": "VRSpoof",
-  "description": "VRSpoof 1.6.0 by sy \u2014 fade device spoof: VR/Quest, desktop, mobile, iOS, console. Open wrench for profiles. Force-stop Discord after change.",
+  "description": "VRSpoof 1.9.0 by sy \u2014 dual-key device spoof + force gateway reconnect. VR/Quest/desktop/mobile/iOS/console. Enable, wait for reconnect toast, check sessions.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "1.6.0",
-  "hash": "460d8cb626bd68892de44efd8cf9fe68abc2918061ca808467efd50e7bdffb73"
+  "version": "1.9.0",
+  "hash": "cd4e1940a67ca37036b58e06ff0f1da12a905c43b5b36371c1730bcab7de31e7"
 }
