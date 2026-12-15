@@ -1,18 +1,16 @@
 {
   "name": "VRSpoof",
-  "description": "Spoof device identity on Discord: IDENTIFY properties, X-Super-Properties, User-Agent, client build number and capabilities. Profiles: Chrome 135/156/157, Desktop, Firefox, Safari, iOS, Android, Meta Quest VR, PlayStation, Xbox.",
+  "description": "Spoof device identity on Discord: IDENTIFY properties, X-Super-Properties, User-Agent, client build number and capabilities. Profiles: Chrome 156/157, Desktop, iOS, Android, Web.",
   "authors": [
     {
       "name": "dj",
       "id": "0"
     }
   ],
-  "version": "1.3.0",
   "main": "index.js",
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "revenge": {
-    "icon": "ic_phone_24px"
-  }
+  "hash": "680f42dab928c041a351f9e2978643a7b0957e9421ce64abcc035a6c3b35abd0",
+  "version": "1.1.1"
 }
