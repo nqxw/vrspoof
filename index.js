@@ -1,351 +1,227 @@
-/**
- * VRSpoof 1.3.0 — Endcord Mobile / Vendetta / Bunny / Revenge
- * Device spoof from fade spoofer presets (desktop, mobile, ios, vr, console, …).
+/*
+ * VRSpoof v1.3.0 — Endcord Mobile / Vendetta / Revenge / Bunny
+ * Spoofs IDENTIFY properties, X-Super-Properties, User-Agent, build.
+ * Now includes VR headset (Quest Browser) and console (PlayStation/Xbox
+ * voice-overlay) device profiles alongside desktop/mobile/web.
  *
- * No ESM imports. Endcord evals plugins as:
- *   (bunny, definePlugin) => { <code> ; return plugin?.default ?? plugin }
+ * Install: point plugin installer at the RAW folder URL containing
+ * manifest.json + index.js (both must be at the same path level).
+ *
+ * e.g. https://raw.githubusercontent.com/<user>/vrspoof/main/
+ * where main/ contains manifest.json and index.js directly.
  */
 
-var __vd = null;
-try {
-    if (typeof bunny !== "undefined" && bunny) __vd = bunny;
-} catch (_) {}
-try {
-    if (!__vd && typeof vendetta !== "undefined" && vendetta) __vd = vendetta;
-} catch (_) {}
-try {
-    if (!__vd) {
-        var g = typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : null;
-        if (g) __vd = g.bunny || g.vendetta || null;
-    }
-} catch (_) {}
-if (!__vd) __vd = {};
+// ─── Vendetta/Revenge/Bunny API shim ────────────────────────────────────────
+// Pull APIs from the global the client exposes, fall back gracefully.
+var _vd = (typeof vendetta !== "undefined" && vendetta) ||
+          (typeof window !== "undefined" && window.vendetta) || {};
+var _findByProps = (_vd.metro && _vd.metro.findByProps) ||
+                  (typeof findByProps !== "undefined" && findByProps) ||
+                  function() { return null; };
+var _instead = (_vd.patcher && _vd.patcher.instead) ||
+               (typeof instead !== "undefined" && instead) ||
+               function() { return function() {}; };
+var _before  = (_vd.patcher && _vd.patcher.before) ||
+               (typeof before !== "undefined" && before) ||
+               function() { return function() {}; };
 
-var metro = __vd.metro || {};
-var patcher = __vd.patcher || {};
-var storage = (__vd.plugin && __vd.plugin.storage) || {};
-var logger = __vd.logger || { log: function () {} };
+// Plugin storage can vanish across hot-reloads on some loaders; keep a
+// same-session fallback on globalThis so settings survive onUnload/onLoad
+// even when the real storage proxy isn't found (still lost on full app
+// restart, but that's the best a last-resort fallback can do).
+var _storageFallback = (typeof globalThis !== "undefined" && globalThis.__vrspoof_storage_fallback) || {};
+if (typeof globalThis !== "undefined") globalThis.__vrspoof_storage_fallback = _storageFallback;
+var _storage = (_vd.plugin && _vd.plugin.storage) ||
+               (typeof storage !== "undefined" && storage) || _storageFallback;
 
-var findByProps = metro.findByProps || function () {
-    return null;
-};
-var instead = patcher.instead || function () {
-    return function () {};
-};
-var before = patcher.before || function () {
-    return function () {};
-};
+var _logger  = (_vd.logger) ||
+               (typeof logger !== "undefined" && logger) || null;
 
-var TAG = "[VRSpoof]";
 function log() {
+    var args = Array.prototype.slice.call(arguments);
+    args.unshift("[VRSpoof]");
     try {
-        var a = Array.prototype.slice.call(arguments);
-        a.unshift(TAG);
-        logger.log.apply(logger, a);
-    } catch (_) {}
+        if (_logger && typeof _logger.log === "function") _logger.log.apply(_logger, args);
+        else if (_logger && typeof _logger.info === "function") _logger.info.apply(_logger, args);
+        else console.log.apply(console, args);
+    } catch(_) {
+        try { console.log.apply(console, args); } catch(__) { /* give up quietly */ }
+    }
 }
 
-// Mirrors fade cogs/spoofer PLATFORM_PRESETS (+ VR force os=android browser=Discord VR)
-var PLATFORM_PRESETS = {
-    desktop: {
+// ─── Profiles ───────────────────────────────────────────────────────────────
+var PROFILES = {
+    chrome156: {
+        name: "Chrome 156 (Windows)",
         os: "Windows",
-        browser: "Discord Client",
+        browser: "Chrome",
         device: "",
-        label: "Windows Desktop",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-        browser_version: "1.0.9266",
-        os_version: "10.0.22631",
-        client_build_number: 630444,
-        release_channel: "stable",
-    },
-    windows: {
-        os: "Windows",
-        browser: "Discord Client",
-        device: "",
-        label: "Windows Desktop",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-        browser_version: "1.0.9266",
-        os_version: "10.0.22631",
-        client_build_number: 630444,
-        release_channel: "stable",
-    },
-    macos: {
-        os: "Mac OS X",
-        browser: "Discord Client",
-        device: "",
-        label: "macOS Desktop",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-        browser_version: "1.0.9266",
-        os_version: "14.5.0",
-        client_build_number: 630444,
-        release_channel: "stable",
-    },
-    linux: {
-        os: "Linux",
-        browser: "Discord Client",
-        device: "",
-        label: "Linux Desktop",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-        browser_version: "1.0.9266",
-        os_version: "6.8.0",
-        client_build_number: 630444,
-        release_channel: "stable",
-    },
-    web: {
-        os: "Windows",
-        browser: "Discord Web",
-        device: "",
-        label: "Web",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
-        browser_version: "155.0.0.0",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+        browser_version: "156.0.0.0",
         os_version: "10",
-        client_build_number: 630444,
-        release_channel: "stable",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    browser: {
+    chrome157: {
+        name: "Chrome 157 (Windows)",
         os: "Windows",
-        browser: "Discord Web",
+        browser: "Chrome",
         device: "",
-        label: "Web",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
-        browser_version: "155.0.0.0",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+        browser_version: "157.0.0.0",
         os_version: "10",
-        client_build_number: 630444,
-        release_channel: "stable",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    mobile: {
-        os: "Android",
-        browser: "Discord Android",
-        device: "Pixel 8",
-        label: "Android",
-        system_locale: "en-US",
-        browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
-        browser_version: "349.9",
-        os_version: "14",
-        client_build_number: 349009,
-        release_channel: "stable",
+    chrome135: {
+        name: "Chrome 135 (Windows)",
+        os: "Windows",
+        browser: "Chrome",
+        device: "",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+        browser_version: "135.0.0.0",
+        os_version: "10",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    android: {
-        os: "Android",
-        browser: "Discord Android",
-        device: "Pixel 8",
-        label: "Android",
-        system_locale: "en-US",
-        browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
-        browser_version: "349.9",
-        os_version: "14",
-        client_build_number: 349009,
-        release_channel: "stable",
-    },
-    phone: {
-        os: "Android",
-        browser: "Discord Android",
-        device: "Pixel 8",
-        label: "Phone",
-        system_locale: "en-US",
-        browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
-        browser_version: "349.9",
-        os_version: "14",
-        client_build_number: 349009,
-        release_channel: "stable",
+    discord_client: {
+        name: "Discord Desktop",
+        os: "Windows",
+        browser: "Discord Client",
+        device: "",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9212 Chrome/134.0.6998.205 Electron/35.3.0 Safari/537.36",
+        browser_version: "1.0.9212",
+        os_version: "10",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
     ios: {
+        name: "Discord iOS",
         os: "iOS",
         browser: "Discord iOS",
-        device: "iPhone16,2",
-        label: "iOS",
-        system_locale: "en-US",
-        browser_user_agent: "Discord/349.0 CFNetwork/1490 Darwin/23.6.0",
-        browser_version: "349.0",
-        os_version: "18.0",
-        client_build_number: 349000,
-        release_channel: "stable",
+        device: "iPhone",
+        browser_user_agent: "Discord-iOS/302.0 (iPhone; iOS 18.1; Scale/3.00)",
+        browser_version: "302.0",
+        os_version: "18.1",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    iphone: {
-        os: "iOS",
-        browser: "Discord iOS",
-        device: "iPhone16,2",
-        label: "iPhone",
-        system_locale: "en-US",
-        browser_user_agent: "Discord/349.0 CFNetwork/1490 Darwin/23.6.0",
-        browser_version: "349.0",
-        os_version: "18.0",
-        client_build_number: 349000,
-        release_channel: "stable",
+    android: {
+        name: "Discord Android",
+        os: "Android",
+        browser: "Discord Android",
+        device: "Android",
+        browser_user_agent: "Discord-Android/302000",
+        browser_version: "302.0",
+        os_version: "14",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    ipad: {
-        os: "iOS",
-        browser: "Discord iOS",
-        device: "iPad13,4",
-        label: "iPad",
-        system_locale: "en-US",
-        browser_user_agent: "Discord/349.0 CFNetwork/1490 Darwin/23.6.0",
-        browser_version: "349.0",
-        os_version: "18.0",
-        client_build_number: 349000,
-        release_channel: "stable",
+    web: {
+        name: "Chrome Web (generic)",
+        os: "Windows",
+        browser: "Chrome",
+        device: "",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+        browser_version: "156.0.0.0",
+        os_version: "10",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    vr: {
-        os: "android",
-        browser: "Discord VR",
-        device: "Oculus Quest 3",
-        label: "Discord VR",
-        system_locale: "en-US",
-        browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-        browser_version: "25.0.0",
-        os_version: "12",
-        client_build_number: 250000,
-        release_channel: "stable",
+    firefox: {
+        name: "Firefox 136 (Windows)",
+        os: "Windows",
+        browser: "Firefox",
+        device: "",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0",
+        browser_version: "136.0",
+        os_version: "10",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    quest: {
-        os: "android",
-        browser: "Discord VR",
-        device: "Oculus Quest 3",
-        label: "Meta Quest",
-        system_locale: "en-US",
-        browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-        browser_version: "25.0.0",
-        os_version: "12",
-        client_build_number: 250000,
-        release_channel: "stable",
+    mac_safari: {
+        name: "Safari (macOS)",
+        os: "Mac OS X",
+        browser: "Safari",
+        device: "",
+        browser_user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15",
+        browser_version: "17.4.1",
+        os_version: "14.4.1",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    quest2: {
-        os: "android",
-        browser: "Discord VR",
-        device: "Oculus Quest 2",
-        label: "Meta Quest 2",
-        system_locale: "en-US",
-        browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 2)",
-        browser_version: "25.0.0",
-        os_version: "12",
-        client_build_number: 250000,
-        release_channel: "stable",
+    quest_vr: {
+        name: "Meta Quest (VR Browser)",
+        os: "Android",
+        browser: "Oculus Browser",
+        device: "Quest",
+        browser_user_agent: "Mozilla/5.0 (Linux; Android 14; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/37.0.0.0.0 SamsungBrowser/4.0 Chrome/126.0.6478.40 VR Safari/537.36",
+        browser_version: "37.0.0.0.0",
+        os_version: "14",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    quest3: {
-        os: "android",
-        browser: "Discord VR",
-        device: "Oculus Quest 3",
-        label: "Meta Quest 3",
-        system_locale: "en-US",
-        browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-        browser_version: "25.0.0",
-        os_version: "12",
-        client_build_number: 250000,
-        release_channel: "stable",
-    },
-    xbox: {
-        os: "Console",
-        browser: "Discord Embedded",
-        device: "Xbox Series X",
-        label: "Xbox",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
-        browser_version: "",
-        os_version: "",
-        client_build_number: 1,
-        release_channel: "stable",
+    quest_native: {
+        name: "Discord on Quest (native panel)",
+        os: "Android",
+        browser: "Discord Android",
+        device: "Quest",
+        browser_user_agent: "Discord-Android/302000",
+        browser_version: "302.0",
+        os_version: "14",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
     playstation: {
-        os: "Console",
+        name: "PlayStation (console overlay)",
+        os: "PlayStation",
         browser: "Discord Embedded",
         device: "PlayStation 5",
-        label: "PlayStation",
-        system_locale: "en-US",
-        browser_user_agent: "Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)",
-        browser_version: "",
-        os_version: "",
-        client_build_number: 1,
-        release_channel: "stable",
+        browser_user_agent: "Mozilla/5.0 (PlayStation; PlayStation 5/5.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Safari/605.1.15",
+        browser_version: "5.00",
+        os_version: "5.00",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
-    ps: {
-        os: "Console",
-        browser: "Discord Embedded",
-        device: "PlayStation 5",
-        label: "PlayStation",
-        system_locale: "en-US",
-        browser_user_agent: "Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)",
-        browser_version: "",
-        os_version: "",
-        client_build_number: 1,
-        release_channel: "stable",
-    },
-    console: {
-        os: "Console",
+    xbox: {
+        name: "Xbox (console overlay)",
+        os: "Xbox",
         browser: "Discord Embedded",
         device: "Xbox Series X",
-        label: "Console",
-        system_locale: "en-US",
-        browser_user_agent:
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
-        browser_version: "",
-        os_version: "",
-        client_build_number: 1,
-        release_channel: "stable",
+        browser_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox One) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.5112.0 Safari/537.36 Edge/44.18363.8131",
+        browser_version: "104.0.5112.0",
+        os_version: "10.0.25398.5011",
+        client_build_number: 676376,
+        capabilities: 16381,
     },
 };
 
-// Discord only shows VR headset when os=android + browser=Discord VR
-["vr", "quest", "quest2", "quest3"].forEach(function (k) {
-    if (PLATFORM_PRESETS[k]) {
-        PLATFORM_PRESETS[k].os = "android";
-        PLATFORM_PRESETS[k].browser = "Discord VR";
-        if (!PLATFORM_PRESETS[k].device) PLATFORM_PRESETS[k].device = "Oculus Quest 3";
-    }
-});
+// Device-class groups, exposed to the settings UI so profiles can be
+// filtered by category instead of one long flat chip list.
+var PROFILE_GROUPS = [
+    { label: "Desktop",  keys: ["chrome156", "chrome157", "chrome135", "discord_client", "firefox", "mac_safari", "web"] },
+    { label: "Mobile",   keys: ["ios", "android"] },
+    { label: "VR",       keys: ["quest_vr", "quest_native"] },
+    { label: "Console",  keys: ["playstation", "xbox"] },
+];
 
-var ALIASES = {
-    pc: "desktop",
-    win: "desktop",
-    mac: "macos",
-    chrome: "web",
-    phone: "mobile",
-    iphone: "ios",
-    q3: "quest3",
-    q2: "quest2",
-    ps5: "playstation",
-    ps4: "playstation",
-};
+// ─── Storage defaults ────────────────────────────────────────────────────────
+if (!_storage.profile)                       _storage.profile = "chrome156";
+if (_storage.buildNumber === undefined)      _storage.buildNumber = 0;
+if (_storage.capabilities === undefined)     _storage.capabilities = 0;
+if (!_storage.locale)                        _storage.locale = "en-US";
+if (_storage.forceHasClientModsFalse === undefined) _storage.forceHasClientModsFalse = true;
+if (_storage.rotateLaunchIds === undefined)  _storage.rotateLaunchIds = true;
+if (_storage.patchJsonStringify === undefined) _storage.patchJsonStringify = true;
+if (_storage.patchHttpHeaders === undefined)   _storage.patchHttpHeaders = true;
 
-function ensureStorage() {
-    if (typeof storage.profile !== "string") storage.profile = "vr";
-    var key = String(storage.profile || "vr").toLowerCase();
-    key = ALIASES[key] || key;
-    if (!PLATFORM_PRESETS[key]) key = "vr";
-    storage.profile = key;
-    if (typeof storage.buildNumber !== "number") storage.buildNumber = 0;
-    if (typeof storage.capabilities !== "number") storage.capabilities = 0;
-    if (typeof storage.locale !== "string" || !storage.locale) storage.locale = "en-US";
-    if (typeof storage.forceHasClientModsFalse !== "boolean") storage.forceHasClientModsFalse = true;
-    if (typeof storage.rotateLaunchIds !== "boolean") storage.rotateLaunchIds = true;
-}
-
+// ─── Utilities ───────────────────────────────────────────────────────────────
 function uuid() {
-    try {
-        if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
-    } catch (_) {}
-    var b = [];
-    for (var i = 0; i < 16; i++) b.push((Math.random() * 256) | 0);
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    var h = b
-        .map(function (x) {
-            return x.toString(16).padStart(2, "0");
-        })
-        .join("");
-    return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+        var r = (Math.random() * 16) | 0;
+        var v = c === "x" ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+    });
 }
 
 function uuidMasked() {
@@ -353,354 +229,381 @@ function uuidMasked() {
     for (var i = 0; i < 16; i++) bytes.push((Math.random() * 256) | 0);
     var clear = [0, 128, 16, 16, 8, 16, 8, 0, 32, 129, 0, 64, 1, 0, 8, 0];
     for (var j = 0; j < 16; j++) bytes[j] &= ~clear[j] & 0xff;
-    var hex = bytes
-        .map(function (x) {
-            return x.toString(16).padStart(2, "0");
-        })
-        .join("");
-    return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+    var hex = bytes.map(function(b) { return b.toString(16).padStart(2, "0"); }).join("");
+    return hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+}
+
+// UTF-8 safe base64 encoder that doesn't depend on btoa/unescape, which
+// aren't guaranteed to exist in Hermes (RN's JS engine) — this was the
+// main reason X-Super-Properties silently came out empty/wrong on some
+// mobile builds.
+var _B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function utf8Bytes(str) {
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+        var code = str.charCodeAt(i);
+        if (code < 0x80) {
+            bytes.push(code);
+        } else if (code < 0x800) {
+            bytes.push(0xC0 | (code >> 6), 0x80 | (code & 0x3F));
+        } else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+            var low = str.charCodeAt(i + 1);
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                var cp = 0x10000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                bytes.push(
+                    0xF0 | (cp >> 18),
+                    0x80 | ((cp >> 12) & 0x3F),
+                    0x80 | ((cp >> 6) & 0x3F),
+                    0x80 | (cp & 0x3F)
+                );
+                i++;
+            } else {
+                bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+            }
+        } else {
+            bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F));
+        }
+    }
+    return bytes;
+}
+
+function b64FromBytes(bytes) {
+    var out = "";
+    for (var i = 0; i < bytes.length; i += 3) {
+        var b0 = bytes[i];
+        var b1 = bytes[i + 1];
+        var b2 = bytes[i + 2];
+        var triplet = (b0 << 16) | ((b1 !== undefined ? b1 : 0) << 8) | (b2 !== undefined ? b2 : 0);
+        out += _B64_CHARS[(triplet >> 18) & 0x3F];
+        out += _B64_CHARS[(triplet >> 12) & 0x3F];
+        out += b1 !== undefined ? _B64_CHARS[(triplet >> 6) & 0x3F] : "=";
+        out += b2 !== undefined ? _B64_CHARS[triplet & 0x3F] : "=";
+    }
+    return out;
 }
 
 function encodeSuper(props) {
     var json = JSON.stringify(props);
-    try {
-        return btoa(unescape(encodeURIComponent(json)));
-    } catch (_) {
-        try {
-            return btoa(json);
-        } catch (__) {
-            return "";
-        }
+    if (typeof btoa === "function") {
+        try { return btoa(unescape(encodeURIComponent(json))); } catch(_) { /* fall through */ }
     }
+    if (typeof Buffer !== "undefined" && Buffer && typeof Buffer.from === "function") {
+        try { return Buffer.from(json, "utf8").toString("base64"); } catch(_) { /* fall through */ }
+    }
+    return b64FromBytes(utf8Bytes(json));
 }
 
-function resolveKey(key) {
-    key = String(key || storage.profile || "vr")
-        .toLowerCase()
-        .trim();
-    key = ALIASES[key] || key;
-    if (!PLATFORM_PRESETS[key]) key = "vr";
-    return key;
+function activeProfile() {
+    return PROFILES[_storage.profile] || PROFILES.chrome156;
 }
 
-function activePreset() {
-    return PLATFORM_PRESETS[resolveKey(storage.profile)] || PLATFORM_PRESETS.vr;
-}
-
-// Matches fade _full_props
 function buildProperties() {
-    var p = activePreset();
-    var build =
-        storage.buildNumber && storage.buildNumber > 0
-            ? Number(storage.buildNumber)
-            : p.client_build_number;
-
+    var p = activeProfile();
+    var build = (_storage.buildNumber && _storage.buildNumber > 0)
+        ? Number(_storage.buildNumber)
+        : p.client_build_number;
     var props = {
         os: p.os,
         browser: p.browser,
-        device: p.device || "",
-        system_locale: storage.locale || p.system_locale || "en-US",
-        browser_user_agent: p.browser_user_agent || "",
-        browser_version: p.browser_version || "",
-        os_version: p.os_version || "",
+        device: p.device,
+        system_locale: _storage.locale || "en-US",
+        browser_user_agent: p.browser_user_agent,
+        browser_version: p.browser_version,
+        os_version: p.os_version,
         referrer: "",
         referring_domain: "",
         referrer_current: "",
         referring_domain_current: "",
-        release_channel: p.release_channel || "stable",
+        release_channel: "stable",
         client_build_number: build,
         client_event_source: null,
+        has_client_mods: _storage.forceHasClientModsFalse ? false : undefined,
+        client_launch_id: _storage.rotateLaunchIds ? uuid() : undefined,
+        launch_signature: _storage.rotateLaunchIds ? uuidMasked() : undefined,
         client_app_state: "focused",
-        has_client_mods: storage.forceHasClientModsFalse !== false ? false : undefined,
     };
-
-    if (storage.rotateLaunchIds) {
-        props.client_launch_id = uuid();
-        props.launch_signature = uuidMasked();
-    }
-
-    // strip undefined
-    Object.keys(props).forEach(function (k) {
-        if (props[k] === undefined) delete props[k];
-    });
+    // remove undefined keys
+    Object.keys(props).forEach(function(k) { if (props[k] === undefined) delete props[k]; });
     return props;
 }
 
 function getCapabilities() {
-    if (storage.capabilities && storage.capabilities > 0) return Number(storage.capabilities);
-    // desktop-like clients often use 16381; leave mobile/vr without force unless set
-    var k = resolveKey(storage.profile);
-    if (k === "desktop" || k === "windows" || k === "macos" || k === "linux" || k === "web" || k === "browser") {
-        return 16381;
-    }
-    return 0;
+    var p = activeProfile();
+    return (_storage.capabilities && _storage.capabilities > 0)
+        ? Number(_storage.capabilities)
+        : p.capabilities;
 }
 
+// ─── Plugin state ─────────────────────────────────────────────────────────────
 var unpatches = [];
-function safeUnpatch(fn) {
-    if (typeof fn === "function") unpatches.push(fn);
-}
+var _origJsonStringify = null;
 
-function injectIdentifyPayload(data) {
-    if (!data || typeof data !== "object") return data;
-    if (data.op !== 2 && data.op !== "2") return data;
-    var props = buildProperties();
-    var d = Object.assign({}, data.d || {});
-    d.properties = Object.assign({}, props);
-    d.client_properties = Object.assign({}, props);
-    var caps = getCapabilities();
-    if (caps > 0) d.capabilities = caps;
-    return Object.assign({}, data, { d: d });
-}
-
-function Settings() {
+// ─── Patch helpers ────────────────────────────────────────────────────────────
+function patchSuperProperties() {
     try {
-        var React = metro.common && metro.common.React;
-        if (!React) return null;
-        var Forms = findByProps("FormSection", "FormRow", "FormInput", "FormDivider") || {};
-        var FormSection = Forms.FormSection;
-        var FormRow = Forms.FormRow;
-        var FormInput = Forms.FormInput;
-        var FormDivider = Forms.FormDivider;
-        if (!FormSection || !FormRow) return null;
+        var SuperProps = _findByProps("getSuperProperties", "getSuperPropertiesBase64");
+        if (!SuperProps) SuperProps = _findByProps("getSuperPropertiesBase64");
+        if (!SuperProps) return;
+        if (typeof SuperProps.getSuperProperties === "function") {
+            unpatches.push(_instead("getSuperProperties", SuperProps, function() {
+                return buildProperties();
+            }));
+        }
+        if (typeof SuperProps.getSuperPropertiesBase64 === "function") {
+            unpatches.push(_instead("getSuperPropertiesBase64", SuperProps, function() {
+                return encodeSuper(buildProperties());
+            }));
+        }
+        log("patched SuperProperties");
+    } catch(e) { log("SuperProperties skip:", String(e)); }
+}
 
-        ensureStorage();
-        var profile = storage.profile || "vr";
-        var build = String(storage.buildNumber || 0);
-        var caps = String(storage.capabilities || 0);
-        var locale = storage.locale || "en-US";
-
-        var children = [
-            React.createElement(FormRow, {
-                label: "Active profile",
-                subLabel: (PLATFORM_PRESETS[profile] || PLATFORM_PRESETS.vr).label + " (" + profile + ")",
-            }),
-        ];
-
-        // order groups: vr first, then mobile, desktop, console
-        var order = [
-            "vr",
-            "quest",
-            "quest3",
-            "quest2",
-            "mobile",
-            "android",
-            "ios",
-            "iphone",
-            "ipad",
-            "desktop",
-            "windows",
-            "macos",
-            "linux",
-            "web",
-            "browser",
-            "console",
-            "xbox",
-            "playstation",
-            "ps",
-            "phone",
-        ];
-        var seen = {};
-        order.forEach(function (key) {
-            if (!PLATFORM_PRESETS[key] || seen[key]) return;
-            seen[key] = true;
-            children.push(
-                React.createElement(FormRow, {
-                    label: PLATFORM_PRESETS[key].label,
-                    subLabel: key + " · " + PLATFORM_PRESETS[key].browser + " / " + PLATFORM_PRESETS[key].os,
-                    onPress: function () {
-                        storage.profile = key;
-                    },
-                    trailing: profile === key ? "✓" : undefined,
-                })
-            );
+function patchHttpHeaders() {
+    if (!_storage.patchHttpHeaders) return;
+    try {
+        var Http = _findByProps("get", "post", "put", "patch", "del")
+                || _findByProps("APIRequest", "request");
+        if (!Http) return;
+        var injectHeaders = function(args) {
+            try {
+                var opts = args[1] || (args[1] = {});
+                var headers = opts.headers || (opts.headers = {});
+                headers["X-Super-Properties"] = encodeSuper(buildProperties());
+                headers["User-Agent"] = activeProfile().browser_user_agent;
+                headers["X-Discord-Locale"] = _storage.locale || "en-US";
+            } catch(_) {}
+            return args;
+        };
+        ["get", "post", "put", "patch", "del", "request"].forEach(function(m) {
+            if (typeof Http[m] === "function") {
+                unpatches.push(_before(m, Http, injectHeaders));
+            }
         });
+        log("patched HTTP headers");
+    } catch(e) { log("HTTP skip:", String(e)); }
+}
 
-        if (FormDivider) children.push(React.createElement(FormDivider, null));
-        if (FormInput) {
-            children.push(
-                React.createElement(FormInput, {
-                    title: "Build number (0 = profile default)",
-                    value: build,
-                    onChange: function (v) {
-                        storage.buildNumber = Number(v) || 0;
-                    },
-                    placeholder: "630444",
-                })
-            );
-            children.push(
-                React.createElement(FormInput, {
-                    title: "Capabilities (0 = auto)",
-                    value: caps,
-                    onChange: function (v) {
-                        storage.capabilities = Number(v) || 0;
-                    },
-                    placeholder: "16381",
-                })
-            );
-            children.push(
-                React.createElement(FormInput, {
-                    title: "Locale",
-                    value: locale,
-                    onChange: function (v) {
-                        storage.locale = v || "en-US";
-                    },
-                    placeholder: "en-US",
-                })
+function patchGatewayIdentify() {
+    try {
+        var GW = _findByProps("identify", "connect")
+              || _findByProps("_doIdentify");
+        if (!GW) return;
+        var identifyMethods = ["identify", "_doIdentify", "sendIdentify"];
+        identifyMethods.forEach(function(m) {
+            if (typeof GW[m] !== "function") return;
+            unpatches.push(_before(m, GW, function(args) {
+                try {
+                    var d = args[0];
+                    // "identify" is a common method name on analytics SDKs
+                    // too (Segment, Amplitude: identify(userId, traits)).
+                    // Only touch the payload when it actually looks like a
+                    // Discord gateway IDENTIFY body — otherwise this was
+                    // silently corrupting unrelated calls on some builds.
+                    var looksLikeDiscordIdentify =
+                        d && typeof d === "object" &&
+                        (typeof d.token === "string" || "capabilities" in d || "properties" in d);
+                    if (!looksLikeDiscordIdentify) return args;
+
+                    d.properties = Object.assign({}, d.properties || {}, buildProperties());
+                    d.capabilities = getCapabilities();
+                    if (_storage.forceHasClientModsFalse) d.properties.has_client_mods = false;
+                } catch(_) { /* leave args untouched on any failure */ }
+                return args;
+            }));
+            log("patched Gateway." + m);
+        });
+    } catch(e) { log("Gateway skip:", String(e)); }
+}
+
+function patchJsonStringify() {
+    if (!_storage.patchJsonStringify) return;
+    try {
+        _origJsonStringify = JSON.stringify;
+        JSON.stringify = function(value) {
+            try {
+                if (
+                    value && typeof value === "object" &&
+                    (value.op === 2 || value.op === "2") &&
+                    value.d && typeof value.d === "object"
+                ) {
+                    value = {
+                        op: value.op,
+                        d: Object.assign({}, value.d, {
+                            properties: Object.assign({}, value.d.properties || {}, buildProperties()),
+                            capabilities: getCapabilities(),
+                        }),
+                    };
+                }
+            } catch(_) {}
+            return _origJsonStringify.apply(this, arguments);
+        };
+        unpatches.push(function() {
+            if (_origJsonStringify) JSON.stringify = _origJsonStringify;
+        });
+        log("wrapped JSON.stringify (op:2 IDENTIFY)");
+    } catch(e) { log("JSON.stringify skip:", String(e)); }
+}
+
+function patchUserAgent() {
+    // navigator often doesn't exist at all in bare React Native / Hermes —
+    // referencing the bare identifier would throw a ReferenceError before
+    // the try/catch even runs. Guard with typeof first.
+    if (typeof navigator === "undefined" || !navigator) {
+        log("navigator unavailable, skipping UA patch (normal on RN)");
+        return;
+    }
+    try {
+        var ua = activeProfile().browser_user_agent;
+        Object.defineProperty(navigator, "userAgent", { get: function() { return ua; }, configurable: true });
+        log("patched navigator.userAgent");
+    } catch(e) {
+        log("navigator.userAgent not configurable, skipped:", String(e));
+    }
+}
+
+// ─── Settings page (React Native / Revenge) ──────────────────────────────────
+function buildSettingsPage() {
+    try {
+        var React = _findByProps("createElement") || (typeof React !== "undefined" && React);
+        if (!React || !React.createElement) return null;
+        var RN = _findByProps("Text", "View", "ScrollView", "TouchableOpacity", "Switch")
+              || (typeof ReactNative !== "undefined" && ReactNative);
+        if (!RN) return null;
+
+        var Text             = RN.Text;
+        var View             = RN.View;
+        var ScrollView       = RN.ScrollView;
+        var TouchableOpacity = RN.TouchableOpacity;
+        var Switch           = RN.Switch;
+
+        function SettingsPage() {
+            // minimal hook-free approach: use a render-trigger counter
+            var _state = { tick: 0 };
+            var forceUpdate = null;
+            try {
+                var useState = React.useState;
+                var arr = useState(0);
+                _state.tick = arr[0];
+                forceUpdate = arr[1];
+            } catch(_) {}
+
+            function bump() { if (forceUpdate) forceUpdate(function(t) { return t + 1; }); }
+
+            function setProfile(key) {
+                _storage.profile = key;
+                bump();
+                log("profile →", key);
+            }
+
+            function toggleBool(key) {
+                _storage[key] = !_storage[key];
+                bump();
+            }
+
+            var cur = _storage.profile || "chrome156";
+            var curProfile = PROFILES[cur] || PROFILES.chrome156;
+
+            var s = {
+                scroll:   { padding: 16, backgroundColor: "#111" },
+                section:  { marginBottom: 20 },
+                groupLbl: { color: "#5865F2", fontSize: 10, fontWeight: "bold", marginTop: 10, marginBottom: 6, letterSpacing: 1 },
+                label:    { color: "#aaa", fontSize: 11, marginBottom: 6, letterSpacing: 1 },
+                chip:     { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginRight: 8, marginBottom: 8 },
+                chipRow:  { flexDirection: "row", flexWrap: "wrap" },
+                chipTxt:  { fontSize: 13 },
+                row:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#222" },
+                rowTxt:   { color: "#ddd", fontSize: 14 },
+                sub:      { color: "#666", fontSize: 11, marginTop: 2 },
+                ua:       { color: "#555", fontSize: 11, marginTop: 10, fontFamily: "monospace" },
+            };
+
+            function chipFor(key) {
+                var active = key === cur;
+                var p = PROFILES[key];
+                if (!p) return null;
+                return React.createElement(TouchableOpacity, {
+                    key: key,
+                    onPress: function() { setProfile(key); },
+                    style: Object.assign({}, s.chip, { backgroundColor: active ? "#5865F2" : "#2a2a2a" }),
+                }, React.createElement(Text, { style: Object.assign({}, s.chipTxt, { color: active ? "#fff" : "#aaa" }) }, p.name));
+            }
+
+            // Profiles grouped by device class (Desktop/Mobile/VR/Console)
+            // instead of one flat 11-entry list — much easier to scan now
+            // that VR headset and console profiles are in the mix.
+            var groupBlocks = PROFILE_GROUPS.map(function(group) {
+                return React.createElement(View, { key: group.label },
+                    React.createElement(Text, { style: s.groupLbl }, group.label.toUpperCase()),
+                    React.createElement(View, { style: s.chipRow }, group.keys.map(chipFor))
+                );
+            });
+
+            function boolRow(label, sub, key) {
+                return React.createElement(View, { style: s.row },
+                    React.createElement(View, null,
+                        React.createElement(Text, { style: s.rowTxt }, label),
+                        React.createElement(Text, { style: s.sub }, sub)
+                    ),
+                    React.createElement(Switch, {
+                        value: !!_storage[key],
+                        onValueChange: function() { toggleBool(key); },
+                        trackColor: { true: "#5865F2", false: "#444" },
+                    })
+                );
+            }
+
+            return React.createElement(ScrollView, { style: s.scroll },
+                React.createElement(View, { style: s.section },
+                    React.createElement(Text, { style: s.label }, "ACTIVE PROFILE"),
+                    groupBlocks,
+                    React.createElement(Text, { style: s.ua }, curProfile.browser_user_agent)
+                ),
+                React.createElement(View, { style: s.section },
+                    React.createElement(Text, { style: s.label }, "OPTIONS"),
+                    boolRow("Force has_client_mods: false", "Hides that a mod client is in use", "forceHasClientModsFalse"),
+                    boolRow("Rotate launch IDs", "Fresh client_launch_id + launch_signature each session", "rotateLaunchIds"),
+                    boolRow("Patch JSON.stringify", "Intercept op:2 IDENTIFY at serialisation level", "patchJsonStringify"),
+                    boolRow("Patch HTTP headers", "Inject X-Super-Properties + User-Agent into every request", "patchHttpHeaders")
+                )
             );
         }
-        children.push(
-            React.createElement(FormRow, {
-                label: "Restart Discord after changing profile",
-                subLabel: "IDENTIFY only runs on connect — full restart required",
-            })
-        );
 
-        return React.createElement(FormSection, { title: "VRSpoof" }, children);
-    } catch (e) {
-        log("Settings skip", String(e));
+        return SettingsPage;
+    } catch(e) {
+        log("settings UI unavailable:", String(e));
         return null;
     }
 }
 
+// ─── Plugin export ─────────────────────────────────────────────────────────────
 var plugin = {
-    onLoad: function () {
-        try {
-            ensureStorage();
-            var p = activePreset();
-            log(
-                "loaded profile=" +
-                    p.label +
-                    " browser=" +
-                    p.browser +
-                    " os=" +
-                    p.os +
-                    " device=" +
-                    (p.device || "-")
-            );
+    onLoad: function() {
+        var p = activeProfile();
+        log("loaded | profile=" + p.name + " | build=" + (_storage.buildNumber || p.client_build_number) + " | caps=" + getCapabilities());
 
-            try {
-                var SuperProps = findByProps("getSuperProperties", "getSuperPropertiesBase64");
-                if (SuperProps) {
-                    if (typeof SuperProps.getSuperProperties === "function") {
-                        safeUnpatch(instead("getSuperProperties", SuperProps, function () {
-                            return buildProperties();
-                        }));
-                    }
-                    if (typeof SuperProps.getSuperPropertiesBase64 === "function") {
-                        safeUnpatch(
-                            instead("getSuperPropertiesBase64", SuperProps, function () {
-                                return encodeSuper(buildProperties());
-                            })
-                        );
-                    }
-                    log("SuperProperties patched");
-                }
-            } catch (e) {
-                log("SuperProperties skip", String(e));
-            }
+        patchSuperProperties();
+        patchHttpHeaders();
+        patchGatewayIdentify();
+        patchJsonStringify();
+        patchUserAgent();
 
-            try {
-                var Http = findByProps("get", "post", "put", "patch", "del");
-                if (Http) {
-                    var inject = function (args) {
-                        if (!args || !args.length) return args;
-                        var opts = args[1] || {};
-                        var headers = Object.assign({}, opts.headers || {});
-                        headers["X-Super-Properties"] = encodeSuper(buildProperties());
-                        headers["User-Agent"] = activePreset().browser_user_agent || headers["User-Agent"];
-                        headers["X-Discord-Locale"] = storage.locale || "en-US";
-                        args[1] = Object.assign({}, opts, { headers: headers });
-                        return args;
-                    };
-                    ["get", "post", "put", "patch", "del"].forEach(function (m) {
-                        if (typeof Http[m] === "function") {
-                            safeUnpatch(
-                                before(m, Http, function (args) {
-                                    inject(args);
-                                })
-                            );
-                        }
-                    });
-                    log("HTTP headers patched");
-                }
-            } catch (e) {
-                log("HTTP skip", String(e));
-            }
-
-            try {
-                var Gateway =
-                    findByProps("identify", "connect") ||
-                    findByProps("sendIdentify") ||
-                    findByProps("doIdentify");
-                if (Gateway) {
-                    ["identify", "sendIdentify", "doIdentify", "_doIdentify"].forEach(function (key) {
-                        if (typeof Gateway[key] === "function") {
-                            safeUnpatch(
-                                before(key, Gateway, function (args) {
-                                    try {
-                                        var payload = args[0];
-                                        if (payload && typeof payload === "object") {
-                                            if (payload.op === 2 || payload.op === "2") {
-                                                args[0] = injectIdentifyPayload(payload);
-                                            } else if (payload.properties) {
-                                                Object.assign(payload.properties, buildProperties());
-                                            } else if (payload.d && typeof payload.d === "object") {
-                                                args[0] = injectIdentifyPayload({
-                                                    op: 2,
-                                                    d: payload.d,
-                                                });
-                                            }
-                                        }
-                                    } catch (_) {}
-                                    return args;
-                                })
-                            );
-                            log("Gateway." + key + " patched");
-                        }
-                    });
-                }
-            } catch (e) {
-                log("Gateway skip", String(e));
-            }
-
-            try {
-                var orig = JSON.stringify;
-                JSON.stringify = function (value) {
-                    try {
-                        if (value && typeof value === "object" && (value.op === 2 || value.op === "2")) {
-                            value = injectIdentifyPayload(value);
-                        }
-                    } catch (_) {}
-                    return orig.apply(this, arguments);
-                };
-                safeUnpatch(function () {
-                    JSON.stringify = orig;
-                });
-                log("JSON.stringify IDENTIFY wrap active");
-            } catch (e) {
-                log("JSON.stringify skip", String(e));
-            }
-        } catch (e) {
-            log("onLoad fatal", String(e));
-        }
+        log("all patches applied");
     },
 
-    onUnload: function () {
+    onUnload: function() {
         for (var i = 0; i < unpatches.length; i++) {
-            try {
-                unpatches[i]();
-            } catch (_) {}
+            try { unpatches[i](); } catch(_) {}
         }
         unpatches.length = 0;
-        log("unloaded");
+        if (_origJsonStringify) {
+            JSON.stringify = _origJsonStringify;
+            _origJsonStringify = null;
+        }
+        log("unloaded, all patches removed");
     },
 
-    settings: Settings,
+    settings: buildSettingsPage(),
 };
 
-plugin.default = plugin;
-
-try {
-    if (typeof module !== "undefined" && module.exports) module.exports = plugin;
-} catch (_) {}
+export default plugin;
