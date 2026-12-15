@@ -1,78 +1,35 @@
-# VRSpoof
+# VRSpoof 1.3.0
 
-Spoof Discord device identity (IDENTIFY / X-Super-Properties / UA / build / capabilities) on **Endcord Mobile**, Vendetta, Bunny, Revenge, and Endcord PC.
+Author: **sy**
 
-## Fix for “Install failed / Failed to fetch JS”
+Fade-accurate device spoof for Endcord Mobile (Vendetta/Bunny/Revenge compatible).
 
-Endcord was pointed at:
+## Profiles (from fade spoofer)
 
-```
-https://raw.githubusercontent.com/nqxw/vrspoof/main/
-```
+| key | shows as |
+|-----|----------|
+| vr / quest / quest2 / quest3 | Discord VR (os=android, browser=Discord VR) |
+| mobile / android / phone | Android |
+| ios / iphone / ipad | iOS |
+| desktop / windows / macos / linux | Desktop client |
+| web / browser | Discord Web |
+| console / xbox / playstation / ps | Embedded console |
 
-That repo returned **404** — no `manifest.json` or `index.js` on `main`. Raw URLs work on Endcord **only when those two files exist at the branch root**.
+VR headset icon only appears when `os=android` + `browser=Discord VR` — forced on all VR keys.
 
-### Push these files to the repo root
+## Install
 
-```
-github.com/nqxw/vrspoof
-├── index.js          ← required
-├── manifest.json     ← required
-├── README.md
-└── endcord-pc/vrspoof/index.ts   (desktop only)
-```
+Repo root must contain:
 
-```bash
-git clone https://github.com/nqxw/vrspoof.git   # or create the repo first
-cd vrspoof
-# copy index.js + manifest.json from this zip to the repo ROOT
-git add index.js manifest.json README.md
-git commit -m "vrspoof 1.1.1"
-git push origin main
-```
-
-Then install in Endcord:
+- `index.js`
+- `manifest.json`
 
 ```
 https://raw.githubusercontent.com/nqxw/vrspoof/main/
 ```
 
-Trailing slash is fine. Client fetches:
+Remove old install → reinstall → enable → pick profile → **full restart**.
 
-- `.../main/manifest.json`
-- `.../main/index.js` (from `"main": "index.js"`)
+## Enable fix
 
-Verify in a browser before installing:
-
-- https://raw.githubusercontent.com/nqxw/vrspoof/main/manifest.json  
-- https://raw.githubusercontent.com/nqxw/vrspoof/main/index.js  
-
-Both must return JSON / JS, not 404 HTML.
-
-## Profiles
-
-| Key | Spoofs as |
-|-----|-----------|
-| chrome156 | Chrome 156 Windows (default) |
-| chrome157 | Chrome 157 Windows |
-| discord_client | Official Discord desktop Electron |
-| ios | Discord iOS |
-| android | Discord Android |
-| web | Chrome web |
-
-Change profile in plugin settings, then **fully restart** Discord so the next IDENTIFY is clean.
-
-## Desktop (Endcord PC / Vencord)
-
-Copy `endcord-pc/vrspoof/` → `src/userplugins/vrspoof/`, rebuild, enable.
-
-## What it patches (mobile)
-
-- SuperProperties / getSuperPropertiesBase64  
-- HTTP client headers (`X-Super-Properties`, `User-Agent`, locale)  
-- Gateway identify hooks when present  
-- `JSON.stringify` fallback for `op: 2` IDENTIFY  
-
-## Version
-
-1.1.1 — root layout for raw install, Settings UI, storage defaults, real `uuid()`, dual export, hash aligned to `index.js`.
+No `import` statements. Endcord evals plugin code as a function body; ESM imports caused the toggle to snap off.
