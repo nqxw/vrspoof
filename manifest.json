@@ -1,6 +1,6 @@
 {
   "name": "VRSpoof",
-  "description": "VRSpoof 1.5.0 by sy \u2014 fade device spoof: VR/Quest, desktop, mobile, iOS, console/Xbox/PS5, web. IDENTIFY + X-Super-Properties. Force-stop Discord after profile change.",
+  "description": "VRSpoof 1.6.0 by sy \u2014 fade device spoof: VR/Quest, desktop, mobile, iOS, console. Open wrench for profiles. Force-stop Discord after change.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "1.5.0",
-  "hash": "8a7f793b44f8299590c7f42dded1d55b2bdd6f51c235249cdc7292b7961aadca"
+  "version": "1.6.0",
+  "hash": "460d8cb626bd68892de44efd8cf9fe68abc2918061ca808467efd50e7bdffb73"
 }

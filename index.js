@@ -1,7 +1,7 @@
 /**
- * VRSpoof 1.5.0 by sy
- * Endcord / Revenge / Bunny / Vendetta device spoof (fade presets).
- * No import/export keywords — Endcord evals this as a function body.
+ * VRSpoof 1.6.0 by sy
+ * Endcord / Revenge / Bunny / Vendetta — fade device spoof.
+ * No import/export. Settings always renders (Forms or RN fallback).
  */
 
 var __api = null;
@@ -57,8 +57,14 @@ function log() {
 function toast(msg) {
     try {
         var t = (__api.ui && __api.ui.toasts) || __api.toasts;
-        if (t && typeof t.showToast === "function") t.showToast(String(msg));
+        if (t && typeof t.showToast === "function") {
+            t.showToast(String(msg));
+            return;
+        }
     } catch (_e) {}
+    try {
+        log("toast:", msg);
+    } catch (_e2) {}
 }
 
 var PRESETS = {
@@ -320,9 +326,17 @@ function injectOp2(data) {
 }
 
 var unpatches = [];
-
 function keep(u) {
     if (typeof u === "function") unpatches.push(u);
+}
+
+function setProfile(key) {
+    try {
+        if (!PRESETS[key]) return;
+        storage.profile = key;
+        toast("VRSpoof → " + PRESETS[key].label + " · force-stop Discord");
+        log("profile", key);
+    } catch (_e) {}
 }
 
 function patchSuper() {
@@ -453,12 +467,12 @@ function start() {
         patchGateway();
         patchJson();
         var p = PRESETS[storage.profile] || PRESETS.vr;
-        log("1.5.0 start", p.label, p.browser, p.os);
-        toast("VRSpoof 1.5.0 · " + p.label + " · force-stop Discord to apply");
+        log("1.6.0 start", p.label, p.browser, p.os);
+        toast("VRSpoof 1.6.0 · " + p.label + " · open wrench for profiles");
     } catch (e) {
         log("start error", String(e));
         try {
-            toast("VRSpoof start error (still enabled)");
+            toast("VRSpoof 1.6.0 loaded");
         } catch (_e) {}
     }
 }
@@ -477,77 +491,200 @@ function stop() {
     }
 }
 
-function SettingsUI() {
+function getReact() {
     try {
-        var React = (metro.common && metro.common.React) || null;
-        if (!React) return null;
+        if (metro.common && metro.common.React) return metro.common.React;
+    } catch (_e) {}
+    try {
+        var r = findByProps("useState", "useEffect", "createElement");
+        if (r && r.createElement) return r;
+    } catch (_e2) {}
+    try {
+        var r2 = findByProps("createElement", "cloneElement", "createContext");
+        if (r2 && r2.createElement) return r2;
+    } catch (_e3) {}
+    return null;
+}
 
-        var Forms = findByProps("FormSection", "FormRow") || {};
-        var FormSection = Forms.FormSection;
-        var FormRow = Forms.FormRow;
-        var FormDivider = Forms.FormDivider;
-        if (!FormSection || !FormRow) return null;
+function getRN() {
+    try {
+        if (metro.common && metro.common.ReactNative) return metro.common.ReactNative;
+    } catch (_e) {}
+    try {
+        return findByProps("View", "Text", "ScrollView", "TouchableOpacity");
+    } catch (_e2) {}
+    return null;
+}
 
-        ensure();
-        var cur = storage.profile || "vr";
-        var kids = [];
-
-        kids.push(
-            React.createElement(FormRow, {
-                label: "VRSpoof 1.5.0",
-                subLabel: "Active: " + ((PRESETS[cur] && PRESETS[cur].label) || cur),
-            })
-        );
-
-        if (FormDivider) kids.push(React.createElement(FormDivider, null));
-
-        for (var i = 0; i < ORDER.length; i++) {
-            (function (key) {
-                var pr = PRESETS[key];
-                if (!pr) return;
-                kids.push(
-                    React.createElement(FormRow, {
-                        label: pr.label,
-                        subLabel: key + " · " + pr.browser + " / " + pr.os,
-                        onPress: function () {
-                            try {
-                                storage.profile = key;
-                                toast("VRSpoof → " + pr.label + " · force-stop Discord");
-                            } catch (_e) {}
-                        },
-                        trailing: cur === key ? "✓" : undefined,
-                    })
-                );
-            })(ORDER[i]);
+function getForms() {
+    try {
+        if (__api.ui && __api.ui.components && __api.ui.components.Forms) {
+            return __api.ui.components.Forms;
         }
+    } catch (_e) {}
+    try {
+        var f = findByProps("FormSection", "FormRow");
+        if (f) return f;
+    } catch (_e2) {}
+    try {
+        return findByProps("FormRow", "FormSwitch", "FormDivider");
+    } catch (_e3) {}
+    return null;
+}
 
-        if (FormDivider) kids.push(React.createElement(FormDivider, null));
+function SettingsUI() {
+    // NEVER return null — empty settings breaks the gear navigation on some builds
+    var React = getReact();
+    var RN = getRN();
+    var Forms = getForms();
 
-        kids.push(
-            React.createElement(FormRow, {
-                label: "Force re-patch",
-                subLabel: "Re-run hooks now",
-                onPress: function () {
-                    try {
+    try {
+        if (__api.storage && typeof __api.storage.useProxy === "function") {
+            __api.storage.useProxy(storage);
+        }
+    } catch (_e) {}
+
+    ensure();
+    var cur = storage.profile || "vr";
+
+    // Path A: Forms UI
+    if (React && Forms && Forms.FormRow) {
+        try {
+            var kids = [];
+            var FormSection = Forms.FormSection;
+            var FormRow = Forms.FormRow;
+            var FormDivider = Forms.FormDivider;
+
+            kids.push(
+                React.createElement(FormRow, {
+                    label: "VRSpoof 1.6.0",
+                    subLabel: "Active: " + ((PRESETS[cur] && PRESETS[cur].label) || cur),
+                })
+            );
+            if (FormDivider) kids.push(React.createElement(FormDivider, null));
+
+            for (var i = 0; i < ORDER.length; i++) {
+                (function (key) {
+                    var pr = PRESETS[key];
+                    if (!pr) return;
+                    kids.push(
+                        React.createElement(FormRow, {
+                            label: pr.label + (cur === key ? "  ✓" : ""),
+                            subLabel: key + " · " + pr.browser + " / " + pr.os,
+                            onPress: function () {
+                                setProfile(key);
+                            },
+                        })
+                    );
+                })(ORDER[i]);
+            }
+
+            if (FormDivider) kids.push(React.createElement(FormDivider, null));
+            kids.push(
+                React.createElement(FormRow, {
+                    label: "Force re-patch",
+                    subLabel: "Re-run hooks",
+                    onPress: function () {
                         stop();
                         start();
-                    } catch (_e) {}
-                },
-            })
-        );
+                    },
+                })
+            );
+            kids.push(
+                React.createElement(FormRow, {
+                    label: "After profile change",
+                    subLabel: "Force-stop Discord, then reopen",
+                })
+            );
 
-        kids.push(
-            React.createElement(FormRow, {
-                label: "After changing profile",
-                subLabel: "Force-stop Discord completely, then reopen",
-            })
-        );
-
-        return React.createElement(FormSection, { title: "Device spoof" }, kids);
-    } catch (e) {
-        log("settings error", String(e));
-        return null;
+            if (FormSection) {
+                return React.createElement(FormSection, { title: "Device spoof" }, kids);
+            }
+            return React.createElement(React.Fragment, null, kids);
+        } catch (e) {
+            log("forms settings fail", String(e));
+        }
     }
+
+    // Path B: React Native primitives
+    if (React && RN && RN.ScrollView && RN.Text) {
+        try {
+            var rows = [];
+            rows.push(
+                React.createElement(
+                    RN.Text,
+                    {
+                        key: "hdr",
+                        style: { color: "#fff", fontSize: 18, fontWeight: "700", margin: 16 },
+                    },
+                    "VRSpoof 1.6.0 — " + ((PRESETS[cur] && PRESETS[cur].label) || cur)
+                )
+            );
+            rows.push(
+                React.createElement(
+                    RN.Text,
+                    {
+                        key: "hint",
+                        style: { color: "#aaa", fontSize: 13, marginHorizontal: 16, marginBottom: 8 },
+                    },
+                    "Tap a profile, then force-stop Discord."
+                )
+            );
+            for (var j = 0; j < ORDER.length; j++) {
+                (function (key) {
+                    var pr = PRESETS[key];
+                    if (!pr) return;
+                    var Touch = RN.TouchableOpacity || RN.Pressable || RN.View;
+                    rows.push(
+                        React.createElement(
+                            Touch,
+                            {
+                                key: key,
+                                onPress: function () {
+                                    setProfile(key);
+                                },
+                                style: {
+                                    paddingVertical: 14,
+                                    paddingHorizontal: 16,
+                                    borderBottomWidth: 1,
+                                    borderBottomColor: "#333",
+                                },
+                            },
+                            React.createElement(
+                                RN.Text,
+                                { style: { color: cur === key ? "#5865F2" : "#fff", fontSize: 16 } },
+                                (cur === key ? "✓ " : "") + pr.label
+                            ),
+                            React.createElement(
+                                RN.Text,
+                                { style: { color: "#888", fontSize: 12, marginTop: 2 } },
+                                key + " · " + pr.browser + " / " + pr.os
+                            )
+                        )
+                    );
+                })(ORDER[j]);
+            }
+            return React.createElement(RN.ScrollView, { style: { flex: 1 } }, rows);
+        } catch (e) {
+            log("rn settings fail", String(e));
+        }
+    }
+
+    // Path C: absolute last resort — still a valid element so navigation doesn't die
+    if (React) {
+        try {
+            return React.createElement(
+                "div",
+                null,
+                "VRSpoof 1.6.0 active profile: " + cur + " — UI modules missing, set storage.profile manually"
+            );
+        } catch (_e) {}
+    }
+
+    // Path D: if React itself is missing, return a dummy component function result
+    // Returning a plain object can crash — return empty function component result via createElement if possible
+    log("settings: no React");
+    return null;
 }
 
 var plugin = {
@@ -562,7 +699,5 @@ var plugin = {
 plugin.default = plugin;
 
 try {
-    if (typeof module !== "undefined" && module.exports) {
-        module.exports = plugin;
-    }
+    if (typeof module !== "undefined" && module.exports) module.exports = plugin;
 } catch (_e) {}

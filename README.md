@@ -1,15 +1,9 @@
-# VRSpoof 1.5.0 by sy
+# VRSpoof 1.6.0 by sy
 
-If the plugin card still says **by dj** or does not say **1.5.0**, you are running an old file from GitHub. Replace both root files and reinstall.
+Card must show **1.6.0** and **by sy**.
 
-## Must be at repo root
-- index.js
-- manifest.json
+## Settings
+Wrench opens a profile list. Three UI paths: Forms → React Native → fallback.
 
 ## Install
-1. Delete VRSpoof in Endcord
-2. Install `https://raw.githubusercontent.com/nqxw/vrspoof/main/`
-3. Confirm card: **by sy** and description contains **1.5.0**
-4. Enable (toast should appear)
-5. Open wrench → pick profile
-6. Force-stop Discord → reopen
+Replace root `index.js` + `manifest.json`, delete plugin in Endcord, reinstall, enable, open wrench.
