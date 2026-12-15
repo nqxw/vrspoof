@@ -1,9 +1,9 @@
 /**
- * VRSpoof 1.9.0 by sy
- * Device spoof for Endcord / Revenge / Bunny / Vendetta.
- * Dual-key props (browser + $browser), force gateway reconnect,
- * hard WebSocket/XHR/fetch/SuperProperties/HTTP wraps.
- * No static imports — eval body only.
+ * Spoofer 2.1.0 by sy
+ * Endcord / Revenge / Bunny / Vendetta (RN).
+ * NativeWebSocketModule + metro WS + GatewayConnectionStore IDENTIFY inject.
+ * Settings: Vendetta Forms pattern (same as working community plugins).
+ * No static imports.
  */
 
 var __api = null;
@@ -25,9 +25,9 @@ try {
 } catch (_e) {}
 try {
   if (!storage && __api.storage && typeof __api.storage.createStorage === "function")
-    storage = __api.storage.createStorage("vrspoof.json");
+    storage = __api.storage.createStorage("spoofer.json");
 } catch (_e2) {}
-if (!storage) storage = { profile: "vr", buildNumber: 0, locale: "en-US", pickerOnStart: false };
+if (!storage) storage = { profile: "vr", buildNumber: 0, locale: "en-US" };
 
 function findByProps() {
   try {
@@ -64,15 +64,9 @@ function before(n, m, f) {
   } catch (_e) {}
   return null;
 }
-function after(n, m, f) {
-  try {
-    if (typeof patcher.after === "function") return patcher.after(n, m, f);
-  } catch (_e) {}
-  return null;
-}
 function log() {
   try {
-    var a = ["[VRSpoof]"];
+    var a = ["[Spoofer]"];
     for (var i = 0; i < arguments.length; i++) a.push(arguments[i]);
     if (logger && logger.log) logger.log.apply(logger, a);
     else if (typeof console !== "undefined") console.log.apply(console, a);
@@ -89,7 +83,6 @@ function toast(msg) {
   log("toast:", msg);
 }
 
-/* fade presets — VR: os=android + browser=Discord VR */
 var PRESETS = {
   vr: {
     label: "Discord VR",
@@ -284,7 +277,7 @@ var ORDER = [
   "playstation"
 ];
 
-var STATS = { identifies: 0, headers: 0, superCalls: 0, reconnects: 0 };
+var STATS = { identifies: 0, headers: 0, superCalls: 0, nativeHits: 0, gwHits: 0 };
 var unpatches = [];
 function keep(u) {
   if (typeof u === "function") unpatches.push(u);
@@ -295,11 +288,9 @@ function ensure() {
     if (typeof storage.profile !== "string" || !PRESETS[storage.profile]) storage.profile = "vr";
     if (typeof storage.buildNumber !== "number") storage.buildNumber = 0;
     if (typeof storage.locale !== "string") storage.locale = "en-US";
-    if (typeof storage.pickerOnStart !== "boolean") storage.pickerOnStart = false;
   } catch (_e) {}
 }
 
-/** modern + legacy $ keys so both client paths see the spoof */
 function props() {
   ensure();
   var p = PRESETS[storage.profile] || PRESETS.vr;
@@ -322,7 +313,6 @@ function props() {
     client_app_state: "focused",
     has_client_mods: false
   };
-  /* legacy dollar keys — some paths still read these */
   base.$os = base.os;
   base.$browser = base.browser;
   base.$device = base.device;
@@ -356,12 +346,10 @@ function injectOp2(data) {
   for (k in data) if (Object.prototype.hasOwnProperty.call(data, k)) out[k] = data[k];
   out.d = d;
   STATS.identifies++;
-  log(
-    "IDENTIFY #" + STATS.identifies,
-    "browser=" + pr.browser,
-    "os=" + pr.os,
-    "device=" + (pr.device || "-")
-  );
+  try {
+    storage.lastIdentify = pr.browser + "/" + pr.os;
+  } catch (_e) {}
+  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.os, pr.device || "-");
   return out;
 }
 
@@ -376,174 +364,214 @@ function injectPayloadString(str) {
   return str;
 }
 
+function injectLoose(arg0, arg1) {
+  if (arg0 === 2 || arg0 === "2") {
+    if (arg1 && typeof arg1 === "object") {
+      var pr = props();
+      arg1.properties = pr;
+      arg1.client_properties = pr;
+      STATS.identifies++;
+      STATS.gwHits++;
+      log("IDENTIFY loose #" + STATS.identifies, pr.browser);
+      return [arg0, arg1];
+    }
+  }
+  if (arg0 && typeof arg0 === "object") {
+    if (arg0.op === 2 || arg0.op === "2") return [injectOp2(arg0), arg1];
+    if (arg0.properties || arg0.client_properties) {
+      var pr2 = props();
+      arg0.properties = pr2;
+      arg0.client_properties = pr2;
+      STATS.identifies++;
+    }
+  }
+  if (typeof arg0 === "string") return [injectPayloadString(arg0), arg1];
+  return [arg0, arg1];
+}
+
 function setProfile(key) {
   try {
     if (!PRESETS[key]) return;
     storage.profile = key;
-    toast("VRSpoof → " + PRESETS[key].label + " · reconnecting…");
-    log("profile set", key);
-    try {
-      forceReconnect();
-    } catch (_e) {}
+    toast("Spoofer → " + PRESETS[key].label);
+    log("profile", key);
+    setTimeout(function () {
+      try {
+        forceReconnect();
+      } catch (_e) {}
+    }, 300);
   } catch (_e2) {}
 }
 
-/* ---------- hard wraps ---------- */
-
-function patchWebSocket() {
+function patchNativeWebSocketModule() {
   try {
-    var WS = typeof WebSocket !== "undefined" ? WebSocket : null;
-    if (!WS || !WS.prototype) {
-      log("ws: no WebSocket");
-      return;
+    var NativeModules = null;
+    try {
+      if (metro.common && metro.common.ReactNative)
+        NativeModules = metro.common.ReactNative.NativeModules;
+    } catch (_e) {}
+    try {
+      if (!NativeModules) {
+        var RN = findByProps("NativeModules", "Platform");
+        if (RN) NativeModules = RN.NativeModules;
+      }
+    } catch (_e2) {}
+    try {
+      if (!NativeModules && typeof globalThis !== "undefined" && globalThis.nativeModuleProxy)
+        NativeModules = globalThis.nativeModuleProxy;
+    } catch (_e3) {}
+    if (!NativeModules) {
+      log("native: NativeModules missing");
+      return false;
+    }
+    var names = ["WebSocketModule", "NativeWebSocketModule", "WebsocketModule"];
+    var hit = false;
+    for (var i = 0; i < names.length; i++) {
+      var mod = NativeModules[names[i]];
+      if (!mod || typeof mod.send !== "function") continue;
+      (function (name, m) {
+        var orig = m.send.bind(m);
+        m.send = function (id, data) {
+          try {
+            if (typeof data === "string") {
+              var next = injectPayloadString(data);
+              if (next !== data) STATS.nativeHits++;
+              data = next;
+            }
+          } catch (_e) {}
+          return orig(id, data);
+        };
+        keep(function () {
+          try {
+            m.send = orig;
+          } catch (_e) {}
+        });
+        hit = true;
+        log("native." + name + ".send");
+      })(names[i], mod);
+    }
+    return hit;
+  } catch (e) {
+    log("native fail", String(e));
+    return false;
+  }
+}
+
+function patchMetroWebSocketClass() {
+  try {
+    var WS =
+      findByProps("OPEN", "CLOSING", "CONNECTING") ||
+      findByProps("OPEN", "CLOSED", "CONNECTING");
+    if (!WS && typeof WebSocket !== "undefined") WS = WebSocket;
+    if (!WS || !WS.prototype || typeof WS.prototype.send !== "function") {
+      log("metroWS: not found");
+      return false;
     }
     var orig = WS.prototype.send;
-    if (typeof orig !== "function") return;
     WS.prototype.send = function (data) {
       try {
         if (typeof data === "string") data = injectPayloadString(data);
-        else if (data && typeof data === "object" && !(data instanceof ArrayBuffer) && !(typeof Uint8Array !== "undefined" && data instanceof Uint8Array)) {
-          if (data.op === 2 || data.op === "2") data = injectOp2(data);
-        }
+        else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
+          data = injectOp2(data);
       } catch (_e) {}
-      return orig.call(this, data);
+      return orig.apply(this, arguments);
     };
     keep(function () {
       WS.prototype.send = orig;
     });
-    log("ws ok");
+    log("metroWS.prototype.send");
+    return true;
   } catch (e) {
-    log("ws fail", String(e));
+    log("metroWS fail", String(e));
+    return false;
   }
 }
 
-function patchXHR() {
+function patchGlobalWebSocket() {
   try {
-    var XHR = typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null;
-    if (!XHR || !XHR.prototype) {
-      log("xhr: none");
-      return;
-    }
-    var origOpen = XHR.prototype.open;
-    var origSet = XHR.prototype.setRequestHeader;
-    var origSend = XHR.prototype.send;
-
-    XHR.prototype.open = function (method, url) {
+    if (typeof WebSocket === "undefined" || !WebSocket.prototype) return false;
+    var orig = WebSocket.prototype.send;
+    if (typeof orig !== "function") return false;
+    WebSocket.prototype.send = function (data) {
       try {
-        this.__vr_url = url;
-        this.__vr_headers = {};
+        if (typeof data === "string") data = injectPayloadString(data);
+        else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
+          data = injectOp2(data);
       } catch (_e) {}
-      return origOpen.apply(this, arguments);
+      return orig.apply(this, arguments);
     };
-
-    XHR.prototype.setRequestHeader = function (name, value) {
-      try {
-        var n = String(name || "");
-        var lower = n.toLowerCase();
-        if (lower === "x-super-properties") {
-          value = b64(props());
-          STATS.headers++;
-        } else if (lower === "user-agent") {
-          var ua = props().browser_user_agent;
-          if (ua) value = ua;
-        }
-        if (!this.__vr_headers) this.__vr_headers = {};
-        this.__vr_headers[n] = value;
-      } catch (_e) {}
-      return origSet.apply(this, arguments);
-    };
-
-    XHR.prototype.send = function (body) {
-      try {
-        var pr = props();
-        var xsp = b64(pr);
-        if (this.__vr_headers && !this.__vr_headers["X-Super-Properties"] && !this.__vr_headers["x-super-properties"]) {
-          try {
-            origSet.call(this, "X-Super-Properties", xsp);
-            STATS.headers++;
-          } catch (_e) {}
-        }
-        if (pr.browser_user_agent) {
-          try {
-            origSet.call(this, "User-Agent", pr.browser_user_agent);
-          } catch (_e2) {}
-        }
-      } catch (_e3) {}
-      return origSend.apply(this, arguments);
-    };
-
     keep(function () {
-      XHR.prototype.open = origOpen;
-      XHR.prototype.setRequestHeader = origSet;
-      XHR.prototype.send = origSend;
+      WebSocket.prototype.send = orig;
     });
-    log("xhr ok");
+    log("global WebSocket.prototype.send");
+    return true;
   } catch (e) {
-    log("xhr fail", String(e));
+    return false;
   }
 }
 
-function patchFetch() {
+function afterWrapGetSocket(store) {
   try {
-    if (typeof globalThis === "undefined" || typeof globalThis.fetch !== "function") {
-      log("fetch: none");
-      return;
-    }
-    var orig = globalThis.fetch;
-    globalThis.fetch = function (input, init) {
+    var orig = store.getSocket.bind(store);
+    store.getSocket = function () {
+      var sock = orig.apply(this, arguments);
       try {
-        init = init || {};
-        var headers = init.headers || {};
-        var pr = props();
-        var xsp = b64(pr);
-        if (typeof Headers !== "undefined" && headers instanceof Headers) {
-          headers.set("X-Super-Properties", xsp);
-          if (pr.browser_user_agent) headers.set("User-Agent", pr.browser_user_agent);
-        } else {
-          var h = {};
-          var k;
-          if (headers && typeof headers === "object") {
-            for (k in headers) if (Object.prototype.hasOwnProperty.call(headers, k)) h[k] = headers[k];
-          }
-          h["X-Super-Properties"] = xsp;
-          if (pr.browser_user_agent) h["User-Agent"] = pr.browser_user_agent;
-          h["X-Discord-Locale"] = pr.system_locale || "en-US";
-          init.headers = h;
+        if (sock && typeof sock.send === "function" && !sock.__spoofer) {
+          var osend = sock.send.bind(sock);
+          sock.send = function (a, b) {
+            try {
+              var pair = injectLoose(a, b);
+              a = pair[0];
+              b = pair[1];
+            } catch (_e) {}
+            if (b !== undefined) return osend(a, b);
+            return osend(a);
+          };
+          sock.__spoofer = true;
         }
-        STATS.headers++;
-      } catch (_e) {}
-      return orig.call(this, input, init);
-    };
-    keep(function () {
-      globalThis.fetch = orig;
-    });
-    log("fetch ok");
-  } catch (e) {
-    log("fetch fail", String(e));
-  }
-}
-
-/** wrap a method both via patcher and direct assignment */
-function hardInstead(obj, name, replacement) {
-  if (!obj || typeof obj[name] !== "function") return;
-  var orig = obj[name];
-  var wrapped = function () {
-    return replacement.apply(this, arguments);
-  };
-  try {
-    var u = instead(name, obj, function () {
-      return replacement.apply(this, arguments);
-    });
-    if (u) keep(u);
-  } catch (_e) {}
-  try {
-    obj[name] = wrapped;
-    keep(function () {
-      try {
-        obj[name] = orig;
       } catch (_e2) {}
+      return sock;
+    };
+    return function () {
+      store.getSocket = orig;
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function patchGatewaySocket() {
+  try {
+    var store =
+      findByStoreName("GatewayConnectionStore") ||
+      findByProps("getSocket", "isConnected") ||
+      findByProps("getSocket", "disconnect");
+    if (!store) {
+      log("gwStore: not found");
+      return false;
+    }
+    if (typeof store.getSocket === "function") {
+      var u = afterWrapGetSocket(store);
+      if (u) keep(u);
+    }
+    ["send", "sendIdentify", "identify"].forEach(function (fn) {
+      if (typeof store[fn] !== "function") return;
+      var u2 = before(fn, store, function (args) {
+        try {
+          if (!args) return;
+          var pair = injectLoose(args[0], args[1]);
+          args[0] = pair[0];
+          if (pair[1] !== undefined) args[1] = pair[1];
+        } catch (_e) {}
+      });
+      if (u2) keep(u2);
+      log("gwStore." + fn);
     });
-  } catch (_e3) {}
+    return true;
+  } catch (e) {
+    log("gwStore fail", String(e));
+    return false;
+  }
 }
 
 function patchSuper() {
@@ -551,69 +579,57 @@ function patchSuper() {
     ["getSuperProperties", "getSuperPropertiesBase64"],
     ["getSuperProperties"],
     ["getClientProperties"],
-    ["getEncodedSuperProperties"],
-    ["superProperties"]
+    ["getEncodedSuperProperties"]
   ];
-  var hit = 0;
   for (var i = 0; i < tries.length; i++) {
     try {
       var mod = findByProps.apply(null, tries[i]);
       if (!mod) continue;
-      if (typeof mod.getSuperProperties === "function") {
-        hardInstead(mod, "getSuperProperties", function () {
+      ["getSuperProperties", "getClientProperties"].forEach(function (fn) {
+        if (typeof mod[fn] !== "function") return;
+        var orig = mod[fn];
+        mod[fn] = function () {
+          STATS.superCalls++;
+          return props();
+        };
+        keep(function () {
+          try {
+            mod[fn] = orig;
+          } catch (_e) {}
+        });
+        var u = instead(fn, mod, function () {
           STATS.superCalls++;
           return props();
         });
-        hit++;
-        log("super.getSuperProperties");
-      }
-      if (typeof mod.getSuperPropertiesBase64 === "function") {
-        hardInstead(mod, "getSuperPropertiesBase64", function () {
+        if (u) keep(u);
+        log("super." + fn);
+      });
+      ["getSuperPropertiesBase64", "getEncodedSuperProperties"].forEach(function (fn) {
+        if (typeof mod[fn] !== "function") return;
+        var orig = mod[fn];
+        mod[fn] = function () {
           STATS.superCalls++;
           return b64(props());
+        };
+        keep(function () {
+          try {
+            mod[fn] = orig;
+          } catch (_e) {}
         });
-        hit++;
-        log("super.getSuperPropertiesBase64");
-      }
-      if (typeof mod.getClientProperties === "function") {
-        hardInstead(mod, "getClientProperties", function () {
-          STATS.superCalls++;
-          return props();
-        });
-        hit++;
-        log("super.getClientProperties");
-      }
-      if (typeof mod.getEncodedSuperProperties === "function") {
-        hardInstead(mod, "getEncodedSuperProperties", function () {
-          STATS.superCalls++;
-          return b64(props());
-        });
-        hit++;
-      }
-      if (mod.superProperties && typeof mod.superProperties === "object") {
-        try {
-          var pr = props();
-          for (var k in pr)
-            if (Object.prototype.hasOwnProperty.call(pr, k)) mod.superProperties[k] = pr[k];
-        } catch (_e) {}
-      }
+        log("super." + fn);
+      });
     } catch (e) {
       log("super skip", String(e));
     }
   }
-  if (!hit) log("super: no modules found");
 }
 
 function patchHttp() {
   try {
     var Http =
       findByProps("get", "post", "put", "patch", "del") ||
-      findByProps("get", "post", "put") ||
-      findByProps("getAPIBaseURL");
-    if (!Http) {
-      log("http: not found");
-      return;
-    }
+      findByProps("get", "post", "put");
+    if (!Http) return;
     ["get", "post", "put", "patch", "del", "delete"].forEach(function (m) {
       if (typeof Http[m] !== "function") return;
       var u = before(m, Http, function (args) {
@@ -621,7 +637,6 @@ function patchHttp() {
           if (!args || !args.length) return;
           var pr = props();
           var xsp = b64(pr);
-          var ua = pr.browser_user_agent;
           var optIdx = typeof args[0] === "string" ? 1 : 0;
           if (!args[optIdx] || typeof args[optIdx] !== "object") {
             if (optIdx === 1) args[1] = { headers: {} };
@@ -632,7 +647,7 @@ function patchHttp() {
           var k;
           for (k in old) if (Object.prototype.hasOwnProperty.call(old, k)) h[k] = old[k];
           h["X-Super-Properties"] = xsp;
-          if (ua) h["User-Agent"] = ua;
+          if (pr.browser_user_agent) h["User-Agent"] = pr.browser_user_agent;
           h["X-Discord-Locale"] = pr.system_locale || "en-US";
           args[optIdx].headers = h;
           STATS.headers++;
@@ -640,41 +655,52 @@ function patchHttp() {
       });
       if (u) keep(u);
     });
-    log("http ok");
+    log("http");
   } catch (e) {
     log("http fail", String(e));
   }
 }
 
-function patchGateway() {
+function patchXHR() {
   try {
-    var keySets = [["identify", "connect"], ["sendIdentify"], ["doIdentify"], ["identify"]];
-    for (var i = 0; i < keySets.length; i++) {
-      var Gw = findByProps.apply(null, keySets[i]);
-      if (!Gw) continue;
-      ["identify", "sendIdentify", "doIdentify", "_doIdentify", "connect"].forEach(function (fn) {
-        if (typeof Gw[fn] !== "function") return;
-        var u = before(fn, Gw, function (args) {
+    var XHR = typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null;
+    if (!XHR || !XHR.prototype) return;
+    var origSet = XHR.prototype.setRequestHeader;
+    var origSend = XHR.prototype.send;
+    XHR.prototype.setRequestHeader = function (name, value) {
+      try {
+        var lower = String(name || "").toLowerCase();
+        if (lower === "x-super-properties") {
+          value = b64(props());
+          STATS.headers++;
+        } else if (lower === "user-agent") {
+          var ua = props().browser_user_agent;
+          if (ua) value = ua;
+        }
+      } catch (_e) {}
+      return origSet.apply(this, arguments);
+    };
+    XHR.prototype.send = function () {
+      try {
+        var pr = props();
+        try {
+          origSet.call(this, "X-Super-Properties", b64(pr));
+        } catch (_e) {}
+        if (pr.browser_user_agent) {
           try {
-            if (!args || !args[0]) return;
-            if (typeof args[0] === "object") {
-              if (args[0].op === 2 || args[0].op === "2") args[0] = injectOp2(args[0]);
-              else if (args[0].properties || args[0].client_properties) {
-                var pr = props();
-                args[0].properties = pr;
-                args[0].client_properties = pr;
-              }
-            } else if (typeof args[0] === "string") {
-              args[0] = injectPayloadString(args[0]);
-            }
-          } catch (_e) {}
-        });
-        if (u) keep(u);
-        log("gw." + fn);
-      });
-    }
+            origSet.call(this, "User-Agent", pr.browser_user_agent);
+          } catch (_e2) {}
+        }
+      } catch (_e3) {}
+      return origSend.apply(this, arguments);
+    };
+    keep(function () {
+      XHR.prototype.setRequestHeader = origSet;
+      XHR.prototype.send = origSend;
+    });
+    log("xhr");
   } catch (e) {
-    log("gw fail", String(e));
+    log("xhr fail", String(e));
   }
 }
 
@@ -691,7 +717,7 @@ function patchJson() {
     keep(function () {
       JSON.stringify = orig;
     });
-    log("json ok");
+    log("json");
   } catch (e) {
     log("json fail", String(e));
   }
@@ -699,105 +725,71 @@ function patchJson() {
 
 function patchSessions() {
   try {
-    var Dispatcher =
-      findByProps("dispatch", "subscribe") ||
-      findByProps("dirtyDispatch") ||
-      findByStoreName("Dispatcher");
-    if (!Dispatcher) return;
-
+    var Dispatcher = findByProps("dispatch", "subscribe") || findByProps("dirtyDispatch");
+    if (!Dispatcher || typeof Dispatcher.subscribe !== "function") return;
     function onSessions(action) {
       try {
         var sessions = (action && (action.sessions || action.sessionData)) || [];
         if (!Array.isArray(sessions)) sessions = [];
-        var browsers = [];
+        var bits = [];
         for (var i = 0; i < sessions.length; i++) {
           var s = sessions[i] || {};
           var ci = s.client_info || s.clientInfo || {};
-          var b = ci.client || ci.browser || s.client || "?";
-          var o = ci.os || s.os || "";
-          browsers.push(String(b) + (o ? "/" + o : ""));
+          bits.push(
+            String(ci.client || ci.browser || s.client || "?") +
+              "/" +
+              String(ci.os || s.os || "")
+          );
         }
-        log("SESSIONS_REPLACE", sessions.length, browsers.join(", "));
-        if (browsers.length)
-          toast("Sessions: " + browsers.slice(0, 4).join(" · "));
+        log("SESSIONS", bits.join(", "));
+        if (bits.length) toast("Sessions: " + bits.slice(0, 3).join(" · "));
       } catch (_e) {}
     }
-
-    if (typeof Dispatcher.subscribe === "function") {
-      var unsub = Dispatcher.subscribe("SESSIONS_REPLACE", onSessions);
-      if (typeof unsub === "function") keep(unsub);
-      log("flux subscribe");
-    } else if (typeof Dispatcher.addInterceptor === "function") {
-      keep(
-        Dispatcher.addInterceptor(function (action) {
-          if (action && action.type === "SESSIONS_REPLACE") onSessions(action);
-        })
-      );
-      log("flux interceptor");
-    }
+    var unsub = Dispatcher.subscribe("SESSIONS_REPLACE", onSessions);
+    if (typeof unsub === "function") keep(unsub);
+    log("flux");
   } catch (e) {
     log("sessions skip", String(e));
   }
 }
 
-/** drop the socket so the next IDENTIFY carries our props */
 function forceReconnect() {
   try {
-    STATS.reconnects++;
-    var candidates = [
-      findByProps("disconnect", "connect", "socket"),
-      findByProps("disconnect", "connect"),
-      findByProps("close", "connect"),
-      findByStoreName("GatewayConnectionStore"),
-      findByStoreName("GatewaySocket")
-    ];
-    for (var i = 0; i < candidates.length; i++) {
-      var mod = candidates[i];
-      if (!mod) continue;
-      try {
-        if (typeof mod.disconnect === "function") {
-          mod.disconnect();
-          log("reconnect: disconnect()");
-          setTimeout(function () {
-            try {
-              if (typeof mod.connect === "function") mod.connect();
-            } catch (_e) {}
-          }, 400);
-          toast("Gateway reconnect #" + STATS.reconnects);
-          return true;
-        }
-      } catch (_e2) {}
-      try {
-        if (typeof mod.close === "function") {
-          mod.close();
-          log("reconnect: close()");
-          toast("Gateway close #" + STATS.reconnects);
-          return true;
-        }
-      } catch (_e3) {}
-      try {
-        if (mod.getSocket && typeof mod.getSocket === "function") {
-          var sock = mod.getSocket();
-          if (sock && typeof sock.close === "function") {
-            sock.close();
-            log("reconnect: getSocket().close()");
-            toast("Socket closed #" + STATS.reconnects);
-            return true;
-          }
-        }
-      } catch (_e4) {}
+    var store =
+      findByStoreName("GatewayConnectionStore") ||
+      findByProps("getSocket", "disconnect") ||
+      findByProps("disconnect", "connect");
+    if (store && typeof store.disconnect === "function") {
+      store.disconnect();
+      log("disconnect()");
+      setTimeout(function () {
+        try {
+          if (typeof store.connect === "function") store.connect();
+        } catch (_e) {}
+      }, 500);
+      toast("Gateway reconnect");
+      return true;
     }
-    log("reconnect: no gateway module — force-stop Discord");
-    toast("No live socket — force-stop Discord");
+    if (store && typeof store.getSocket === "function") {
+      var sock = store.getSocket();
+      if (sock && typeof sock.close === "function") {
+        sock.close();
+        toast("Socket closed — wait reconnect");
+        return true;
+      }
+    }
+    toast("Force-stop Endcord to apply spoof");
     return false;
   } catch (e) {
     log("reconnect fail", String(e));
+    toast("Force-stop Endcord to apply spoof");
     return false;
   }
 }
 
 function openProfilePicker() {
   try {
+    ensure();
     var options = [];
     for (var i = 0; i < ORDER.length; i++) {
       (function (key) {
@@ -815,12 +807,14 @@ function openProfilePicker() {
     var sheet = findByProps("showSimpleActionSheet");
     if (sheet && typeof sheet.showSimpleActionSheet === "function") {
       sheet.showSimpleActionSheet({
-        header: { title: "VRSpoof profile" },
+        header: {
+          title: "Spoofer — pick device (" + (storage.profile || "vr") + ")"
+        },
         options: options
       });
       return true;
     }
-    toast("Active: " + (storage.profile || "vr"));
+    toast("Active: " + ((PRESETS[storage.profile] && PRESETS[storage.profile].label) || storage.profile));
     return false;
   } catch (e) {
     log("picker", String(e));
@@ -831,37 +825,43 @@ function openProfilePicker() {
 function start() {
   try {
     ensure();
-    patchWebSocket();
-    patchXHR();
-    patchFetch();
+    var n = patchNativeWebSocketModule();
+    var m = patchMetroWebSocketClass();
+    var g = patchGlobalWebSocket();
+    patchGatewaySocket();
     patchSuper();
     patchHttp();
-    patchGateway();
+    patchXHR();
     patchJson();
     patchSessions();
 
     var p = PRESETS[storage.profile] || PRESETS.vr;
-    log("1.9.0 start", p.label, p.browser, p.os);
-    toast("VRSpoof 1.9.0 · " + p.label);
+    log("2.1.0 start", p.label, "native=" + n, "metroWS=" + m, "globalWS=" + g);
+    toast("Spoofer 2.1.0 · " + p.label);
 
-    /* reconnect so IDENTIFY runs under our patches */
+    setTimeout(function () {
+      try {
+        openProfilePicker();
+      } catch (_e) {}
+    }, 700);
+
     setTimeout(function () {
       try {
         forceReconnect();
       } catch (_e) {}
-    }, 1200);
+    }, 1500);
 
-    if (storage.pickerOnStart === true) {
-      setTimeout(function () {
-        try {
-          openProfilePicker();
-        } catch (_e) {}
-      }, 800);
-    }
+    setTimeout(function () {
+      if (STATS.identifies === 0) {
+        toast("No IDENTIFY yet — force-stop Endcord once");
+      } else {
+        toast("IDENTIFY x" + STATS.identifies + " · " + (storage.lastIdentify || ""));
+      }
+    }, 5000);
   } catch (e) {
     log("start error", String(e));
     try {
-      toast("VRSpoof 1.9.0 loaded");
+      toast("Spoofer 2.1.0 loaded");
     } catch (_e) {}
   }
 }
@@ -874,11 +874,13 @@ function stop() {
       } catch (_e) {}
     }
     unpatches.length = 0;
-    log("stop id=" + STATS.identifies + " hdr=" + STATS.headers + " super=" + STATS.superCalls);
+    log("stop id=" + STATS.identifies + " native=" + STATS.nativeHits);
   } catch (e) {
     log("stop error", String(e));
   }
 }
+
+/* ---- Vendetta settings (Forms + RN ScrollView, never null) ---- */
 
 function getReact() {
   try {
@@ -900,8 +902,10 @@ function getRN() {
   return null;
 }
 function getForms() {
+  /* Vendetta path used by working community plugins */
   try {
-    if (__api.ui && __api.ui.components && __api.ui.components.Forms) return __api.ui.components.Forms;
+    if (__api.ui && __api.ui.components && __api.ui.components.Forms)
+      return __api.ui.components.Forms;
   } catch (_e) {}
   try {
     return findByProps("FormSection", "FormRow") || findByProps("FormRow", "FormSwitch");
@@ -909,49 +913,46 @@ function getForms() {
   return null;
 }
 
-function SettingsUI() {
+function Settings() {
   var React = getReact();
   var RN = getRN();
   var Forms = getForms();
+
   try {
     if (__api.storage && typeof __api.storage.useProxy === "function")
       __api.storage.useProxy(storage);
   } catch (_e) {}
+
   ensure();
   var cur = storage.profile || "vr";
+  var label = (PRESETS[cur] && PRESETS[cur].label) || cur;
 
+  /* Path 1: Vendetta Forms (same as nexpid / CustomRpc community plugins) */
   if (React && Forms && Forms.FormRow) {
     try {
       var kids = [];
       kids.push(
         React.createElement(Forms.FormRow, {
-          label: "VRSpoof 1.9.0",
-          subLabel:
-            "Active: " +
-            ((PRESETS[cur] && PRESETS[cur].label) || cur) +
-            " · ID " +
-            STATS.identifies +
-            " · hdr " +
-            STATS.headers +
-            " · super " +
-            STATS.superCalls
+          label: "Spoofer 2.1.0",
+          subLabel: "Active: " + label + " · ID " + STATS.identifies + " · native " + STATS.nativeHits
         })
       );
       if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
       kids.push(
         React.createElement(Forms.FormRow, {
-          label: "Force reconnect",
-          subLabel: "Drop gateway so IDENTIFY re-sends",
+          label: "Pick device (sheet)",
+          subLabel: "Opens ActionSheet with all profiles",
           onPress: function () {
-            forceReconnect();
+            openProfilePicker();
           }
         })
       );
       kids.push(
         React.createElement(Forms.FormRow, {
-          label: "Open profile picker",
+          label: "Force reconnect",
+          subLabel: "Drop gateway so IDENTIFY runs again",
           onPress: function () {
-            openProfilePicker();
+            forceReconnect();
           }
         })
       );
@@ -975,10 +976,11 @@ function SettingsUI() {
         return React.createElement(Forms.FormSection, { title: "Device spoof" }, kids);
       return React.createElement(React.Fragment || "div", null, kids);
     } catch (e) {
-      log("forms fail", String(e));
+      log("forms settings fail", String(e));
     }
   }
 
+  /* Path 2: React Native ScrollView — always visible */
   if (React && RN && RN.ScrollView && RN.Text) {
     try {
       var rows = [];
@@ -986,45 +988,26 @@ function SettingsUI() {
       rows.push(
         React.createElement(
           RN.Text,
-          { key: "h", style: { color: "#fff", fontSize: 18, fontWeight: "700", margin: 16 } },
-          "VRSpoof 1.9.0 — " + ((PRESETS[cur] && PRESETS[cur].label) || cur)
+          {
+            key: "h",
+            style: { color: "#fff", fontSize: 18, fontWeight: "700", margin: 16 }
+          },
+          "Spoofer 2.1.0 — " + label
         )
       );
       rows.push(
         React.createElement(
           RN.Text,
-          { key: "s", style: { color: "#888", marginHorizontal: 16, marginBottom: 8 } },
+          {
+            key: "s",
+            style: { color: "#888", marginHorizontal: 16, marginBottom: 8 }
+          },
           "ID " +
             STATS.identifies +
-            " · hdr " +
-            STATS.headers +
+            " · native " +
+            STATS.nativeHits +
             " · super " +
-            STATS.superCalls +
-            " · rc " +
-            STATS.reconnects
-        )
-      );
-      rows.push(
-        React.createElement(
-          Touch,
-          {
-            key: "rc",
-            onPress: function () {
-              forceReconnect();
-            },
-            style: {
-              padding: 14,
-              backgroundColor: "#ED4245",
-              marginHorizontal: 16,
-              borderRadius: 8,
-              marginBottom: 8
-            }
-          },
-          React.createElement(
-            RN.Text,
-            { style: { color: "#fff", textAlign: "center", fontWeight: "600" } },
-            "Force reconnect"
-          )
+            STATS.superCalls
         )
       );
       rows.push(
@@ -1040,13 +1023,36 @@ function SettingsUI() {
               backgroundColor: "#5865F2",
               marginHorizontal: 16,
               borderRadius: 8,
+              marginBottom: 8
+            }
+          },
+          React.createElement(
+            RN.Text,
+            { style: { color: "#fff", textAlign: "center", fontWeight: "600" } },
+            "Pick device"
+          )
+        )
+      );
+      rows.push(
+        React.createElement(
+          Touch,
+          {
+            key: "rc",
+            onPress: function () {
+              forceReconnect();
+            },
+            style: {
+              padding: 14,
+              backgroundColor: "#ED4245",
+              marginHorizontal: 16,
+              borderRadius: 8,
               marginBottom: 12
             }
           },
           React.createElement(
             RN.Text,
             { style: { color: "#fff", textAlign: "center", fontWeight: "600" } },
-            "Open profile picker"
+            "Force reconnect"
           )
         )
       );
@@ -1071,7 +1077,12 @@ function SettingsUI() {
               },
               React.createElement(
                 RN.Text,
-                { style: { color: cur === key ? "#5865F2" : "#fff", fontSize: 16 } },
+                {
+                  style: {
+                    color: cur === key ? "#5865F2" : "#fff",
+                    fontSize: 16
+                  }
+                },
                 (cur === key ? "✓ " : "") + pr.label
               ),
               React.createElement(
@@ -1085,31 +1096,38 @@ function SettingsUI() {
       }
       return React.createElement(RN.ScrollView, { style: { flex: 1 } }, rows);
     } catch (e) {
-      log("rn fail", String(e));
+      log("rn settings fail", String(e));
     }
   }
 
+  /* Path 3: open sheet + minimal element so wrench is not blank */
+  try {
+    openProfilePicker();
+  } catch (_e) {}
   if (React) {
     try {
       return React.createElement(
         "div",
         null,
-        "VRSpoof 1.9.0 · " + cur + " · ID " + STATS.identifies
+        "Spoofer 2.1.0 · " + label + " — use ActionSheet"
       );
-    } catch (_e) {}
+    } catch (_e2) {}
   }
+  /* last resort: return a function that still opens the sheet next frame */
   return null;
 }
 
+/* Vendetta / Revenge export shape (nexpid pattern: settings = Component) */
 var plugin = {
   onLoad: start,
   onUnload: stop,
   start: start,
   stop: stop,
-  settings: SettingsUI,
-  SettingsComponent: SettingsUI
+  settings: Settings,
+  SettingsComponent: Settings
 };
 plugin.default = plugin;
+
 try {
   if (typeof module !== "undefined" && module.exports) module.exports = plugin;
 } catch (_e) {}

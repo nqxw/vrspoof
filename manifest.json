@@ -1,6 +1,6 @@
 {
-  "name": "VRSpoof",
-  "description": "VRSpoof 1.9.0 by sy \u2014 dual-key device spoof + force gateway reconnect. VR/Quest/desktop/mobile/iOS/console. Enable, wait for reconnect toast, check sessions.",
+  "name": "Spoofer",
+  "description": "Spoofer 2.1.0 by sy \u2014 NativeWebSocket IDENTIFY spoof + Vendetta Forms settings. VR/Quest/desktop/mobile/iOS/console. Enable \u2192 sheet \u2192 force-stop if needed.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "1.9.0",
-  "hash": "cd4e1940a67ca37036b58e06ff0f1da12a905c43b5b36371c1730bcab7de31e7"
+  "version": "2.1.0",
+  "hash": "a797ee7a5f4b4c7106e0277d35c9081d1c47700ebc1a5f6a20b10c58cfcb9938"
 }
