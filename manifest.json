@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 3.1.0 by sy \u2014 Endcord. Cached metro modules, NativeWebSocket IDENTIFY spoof, Forms+RN settings. VR/Quest/desktop/mobile/iOS/console.",
+  "description": "Spoofer 3.2.0 by sy \u2014 Endcord. VR uses device=Discord VR for headset slot. Blocks RESUME for fast full IDENTIFY. Console/desktop/mobile/web.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "3.1.0",
-  "hash": "87d3bb7fc33ece4f1ee685613d93b29ce140386b444ab8987b2c67973607e613"
+  "version": "3.2.0",
+  "hash": "e1278ee4c922a9c9ca93182225c134ed55b9bb7e2d6c9a7f524d280a416b5642"
 }

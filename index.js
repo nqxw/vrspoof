@@ -1,8 +1,10 @@
 (()=>{
 /**
- * Spoofer 3.1.0 by sy — Endcord only.
- * Loader: vendetta=>{return ${this}} → must return { onLoad, onUnload, settings }.
- * findByProps is stack-filtered on Endcord: resolve modules once in onLoad, cache them.
+ * Spoofer 3.2.0 by sy — Endcord only.
+ * vendetta=>{return ${this}} → { onLoad, onUnload, settings }
+ *
+ * VR headset icon needs browser+device = "Discord VR" (not Quest model name).
+ * Fast switch: clear session so gateway does full IDENTIFY, not RESUME.
  */
 
 var storage = vendetta.plugin.storage;
@@ -24,8 +26,6 @@ function toast(msg) {
   } catch (_e) {}
   log("toast:", msg);
 }
-
-/* stack-safe: call findByProps only from stable helpers at load */
 function fbp() {
   try {
     if (metro.findByProps) return metro.findByProps.apply(metro, arguments);
@@ -39,90 +39,106 @@ function fbs(name) {
   return null;
 }
 
+/*
+ * Platform slot Discord uses for presence icons (client_status):
+ *   mobile  ← browser "Discord Android" / "Discord iOS"
+ *   vr      ← browser "Discord VR" AND device "Discord VR"
+ *   desktop ← browser "Discord Client"
+ *   web     ← browser "Discord Web" / Chrome
+ *   embedded← browser "Discord Embedded" (console)
+ * device model names (Quest 3, Pixel) break the VR headset slot — keep them out of device.
+ */
 var PRESETS = {
   vr: {
     label: "Discord VR",
     os: "android",
     browser: "Discord VR",
-    device: "Oculus Quest 3",
+    device: "Discord VR",
     system_locale: "en-US",
     browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
     browser_version: "25.0.0",
     os_version: "12",
     client_build_number: 250000,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "vr"
   },
   quest: {
     label: "Meta Quest",
     os: "android",
     browser: "Discord VR",
-    device: "Oculus Quest 3",
+    device: "Discord VR",
     system_locale: "en-US",
     browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
     browser_version: "25.0.0",
     os_version: "12",
     client_build_number: 250000,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "vr"
   },
   quest3: {
     label: "Meta Quest 3",
     os: "android",
     browser: "Discord VR",
-    device: "Oculus Quest 3",
+    device: "Discord VR",
     system_locale: "en-US",
     browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
     browser_version: "25.0.0",
     os_version: "12",
     client_build_number: 250000,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "vr"
   },
   quest2: {
     label: "Meta Quest 2",
     os: "android",
     browser: "Discord VR",
-    device: "Oculus Quest 2",
+    device: "Discord VR",
     system_locale: "en-US",
     browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 2)",
     browser_version: "25.0.0",
     os_version: "12",
     client_build_number: 250000,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "vr"
   },
   mobile: {
     label: "Android",
     os: "Android",
     browser: "Discord Android",
-    device: "Pixel 8",
+    device: "Discord Android",
     system_locale: "en-US",
     browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
     browser_version: "349.9",
     os_version: "14",
     client_build_number: 349009,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "mobile"
   },
   android: {
     label: "Android",
     os: "Android",
     browser: "Discord Android",
-    device: "Pixel 8",
+    device: "Discord Android",
     system_locale: "en-US",
     browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
     browser_version: "349.9",
     os_version: "14",
     client_build_number: 349009,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "mobile"
   },
   ios: {
     label: "iOS",
     os: "iOS",
     browser: "Discord iOS",
-    device: "iPhone16,2",
+    device: "Discord iOS",
     system_locale: "en-US",
     browser_user_agent: "Discord/349.0 CFNetwork/1490 Darwin/23.6.0",
     browser_version: "349.0",
     os_version: "18.0",
     client_build_number: 349000,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "mobile"
   },
   desktop: {
     label: "Windows Desktop",
@@ -135,7 +151,8 @@ var PRESETS = {
     browser_version: "1.0.9266",
     os_version: "10.0.22631",
     client_build_number: 630444,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "desktop"
   },
   windows: {
     label: "Windows Desktop",
@@ -148,7 +165,8 @@ var PRESETS = {
     browser_version: "1.0.9266",
     os_version: "10.0.22631",
     client_build_number: 630444,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "desktop"
   },
   macos: {
     label: "macOS Desktop",
@@ -161,7 +179,8 @@ var PRESETS = {
     browser_version: "1.0.9266",
     os_version: "14.5.0",
     client_build_number: 630444,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "desktop"
   },
   web: {
     label: "Web",
@@ -174,45 +193,49 @@ var PRESETS = {
     browser_version: "155.0.0.0",
     os_version: "10",
     client_build_number: 630444,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "web"
   },
   console: {
     label: "Console",
     os: "Console",
     browser: "Discord Embedded",
-    device: "Xbox Series X",
+    device: "Discord Embedded",
     system_locale: "en-US",
     browser_user_agent:
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
     browser_version: "",
     os_version: "",
     client_build_number: 1,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "embedded"
   },
   xbox: {
     label: "Xbox",
     os: "Console",
     browser: "Discord Embedded",
-    device: "Xbox Series X",
+    device: "Discord Embedded",
     system_locale: "en-US",
     browser_user_agent:
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
     browser_version: "",
     os_version: "",
     client_build_number: 1,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "embedded"
   },
   playstation: {
     label: "PlayStation",
     os: "Console",
     browser: "Discord Embedded",
-    device: "PlayStation 5",
+    device: "Discord Embedded",
     system_locale: "en-US",
     browser_user_agent: "Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)",
     browser_version: "",
     os_version: "",
     client_build_number: 1,
-    release_channel: "stable"
+    release_channel: "stable",
+    slot: "embedded"
   }
 };
 
@@ -223,8 +246,9 @@ var ORDER = [
   "console", "xbox", "playstation"
 ];
 
-var STATS = { identifies: 0, nativeHits: 0, superCalls: 0, headers: 0 };
+var STATS = { identifies: 0, nativeHits: 0, superCalls: 0, headers: 0, resumesBlocked: 0 };
 var unpatches = [];
+var forceFullIdentify = true;
 var M = {
   React: null,
   RN: null,
@@ -273,6 +297,7 @@ function props() {
     client_app_state: "focused",
     has_client_mods: false
   };
+  /* legacy $ keys — still required by some gateway paths for platform slot */
   base.$os = base.os;
   base.$browser = base.browser;
   base.$device = base.device;
@@ -306,36 +331,65 @@ function injectOp2(data) {
   for (k in data) if (Object.prototype.hasOwnProperty.call(data, k)) out[k] = data[k];
   out.d = d;
   STATS.identifies++;
+  forceFullIdentify = false;
   try {
-    storage.lastIdentify = pr.browser + "/" + pr.os;
+    storage.lastIdentify = pr.browser + "/" + pr.device + "/" + pr.os;
   } catch (_e) {}
-  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.os);
+  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.device, pr.os);
   return out;
+}
+
+/* Drop RESUME so Discord starts a new session with new platform properties */
+function blockResume(data) {
+  if (!data || typeof data !== "object") return data;
+  if (data.op !== 6 && data.op !== "6") return data;
+  if (!forceFullIdentify) return data;
+  STATS.resumesBlocked++;
+  log("blocked RESUME #" + STATS.resumesBlocked + " → full IDENTIFY next");
+  forceFullIdentify = true;
+  /* return null-ish by sending a heartbeat instead of resume — client will get invalid session and identify */
+  return { op: 1, d: null };
 }
 
 function injectStr(str) {
   if (typeof str !== "string" || str.length < 8) return str;
+  if (str.indexOf('"op":6') !== -1 || str.indexOf('"op": 6') !== -1) {
+    try {
+      var r = JSON.parse(str);
+      var br = blockResume(r);
+      if (br !== r) return JSON.stringify(br);
+    } catch (_e) {}
+  }
   if (str.indexOf('"op":2') === -1 && str.indexOf('"op": 2') === -1) return str;
   try {
     var parsed = JSON.parse(str);
     var fixed = injectOp2(parsed);
     if (fixed !== parsed) return JSON.stringify(fixed);
-  } catch (_e) {}
+  } catch (_e2) {}
   return str;
 }
 
 function injectLoose(a0, a1) {
+  if (a0 === 6 || a0 === "6") {
+    if (forceFullIdentify) {
+      STATS.resumesBlocked++;
+      log("blocked RESUME loose");
+      return [1, null];
+    }
+  }
   if (a0 === 2 || a0 === "2") {
     if (a1 && typeof a1 === "object") {
       var pr = props();
       a1.properties = pr;
       a1.client_properties = pr;
       STATS.identifies++;
+      forceFullIdentify = false;
       log("IDENTIFY loose #" + STATS.identifies, pr.browser);
       return [a0, a1];
     }
   }
   if (a0 && typeof a0 === "object") {
+    if (a0.op === 6 || a0.op === "6") return [blockResume(a0), a1];
     if (a0.op === 2 || a0.op === "2") return [injectOp2(a0), a1];
     if (a0.properties || a0.client_properties) {
       var pr2 = props();
@@ -348,19 +402,91 @@ function injectLoose(a0, a1) {
   return [a0, a1];
 }
 
+function clearSessionIds() {
+  try {
+    var store = M.GatewayStore;
+    if (!store) return;
+    var keys = [
+      "sessionId",
+      "sessionID",
+      "_sessionId",
+      "getSessionId",
+      "resumeUrl",
+      "_resumeUrl"
+    ];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      try {
+        if (typeof store[k] === "string") store[k] = null;
+        if (typeof store[k] === "function" && k.indexOf("get") === 0) {
+          /* leave getters */
+        }
+      } catch (_e) {}
+    }
+    try {
+      if (typeof store.setSessionId === "function") store.setSessionId(null);
+    } catch (_e2) {}
+    try {
+      if (store._state) {
+        store._state.sessionId = null;
+        store._state.resumeUrl = null;
+      }
+    } catch (_e3) {}
+  } catch (e) {
+    log("clearSession", String(e));
+  }
+}
+
+function forceReconnect() {
+  forceFullIdentify = true;
+  clearSessionIds();
+  try {
+    var store = M.GatewayStore;
+    if (store && typeof store.disconnect === "function") {
+      try {
+        store.disconnect(true);
+      } catch (_e) {
+        store.disconnect();
+      }
+      setTimeout(function () {
+        try {
+          clearSessionIds();
+          if (typeof store.connect === "function") store.connect();
+        } catch (_e2) {}
+      }, 250);
+      toast("Full reconnect (no resume)");
+      return true;
+    }
+    if (store && typeof store.getSocket === "function") {
+      var sock = store.getSocket();
+      if (sock) {
+        try {
+          if (typeof sock.close === "function") sock.close(1000, "spoofer");
+        } catch (_e3) {}
+        toast("Socket closed — full identify next");
+        return true;
+      }
+    }
+    toast("Force-stop Endcord once");
+    return false;
+  } catch (e) {
+    toast("Force-stop Endcord once");
+    return false;
+  }
+}
+
 function setProfile(key) {
   if (!PRESETS[key]) return;
   try {
     storage.profile = key;
   } catch (_e) {}
+  forceFullIdentify = true;
   toast("Spoofer → " + PRESETS[key].label);
-  setTimeout(function () {
-    forceReconnect();
-  }, 400);
+  /* immediate full reconnect — no long delay */
+  setTimeout(forceReconnect, 80);
 }
 
 function resolveModules() {
-  /* all findByProps from one call site — stack filter stable */
   try {
     M.React =
       (metro.common && metro.common.React) ||
@@ -422,18 +548,17 @@ function resolveModules() {
         null;
     }
   } catch (_e10) {}
-
   log(
-    "mods",
-    "R=" + !!M.React,
-    "RN=" + !!M.RN,
-    "F=" + !!M.Forms,
-    "GW=" + !!M.GatewayStore,
-    "SP=" + !!M.SuperProps,
-    "HTTP=" + !!M.Http,
-    "AS=" + !!M.ActionSheet,
-    "WS=" + !!M.WSClass,
-    "NWS=" + !!M.NativeWS
+    "mods R=" +
+      !!M.React +
+      " RN=" +
+      !!M.RN +
+      " F=" +
+      !!M.Forms +
+      " GW=" +
+      !!M.GatewayStore +
+      " NWS=" +
+      !!M.NativeWS
   );
 }
 
@@ -455,7 +580,7 @@ function patchNative() {
       M.NativeWS.send = orig;
     } catch (_e) {}
   });
-  log("patched NativeWS.send");
+  log("NativeWS.send");
   return true;
 }
 
@@ -465,8 +590,10 @@ function patchWSProto(WS) {
   WS.prototype.send = function (data) {
     try {
       if (typeof data === "string") data = injectStr(data);
-      else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
-        data = injectOp2(data);
+      else if (data && typeof data === "object") {
+        if (data.op === 6 || data.op === "6") data = blockResume(data);
+        else if (data.op === 2 || data.op === "2") data = injectOp2(data);
+      }
     } catch (_e) {}
     return orig.apply(this, arguments);
   };
@@ -518,7 +645,7 @@ function patchGateway() {
       if (u) keep(u);
     } catch (_e2) {}
   });
-  log("patched GatewayStore");
+  log("GatewayStore");
   return true;
 }
 
@@ -555,7 +682,7 @@ function patchSuper() {
       mod.getClientProperties = o3;
     });
   }
-  log("patched SuperProps");
+  log("SuperProps");
 }
 
 function patchHttp() {
@@ -587,22 +714,24 @@ function patchHttp() {
       if (u) keep(u);
     } catch (_e2) {}
   });
-  log("patched Http");
+  log("Http");
 }
 
 function patchJson() {
   var orig = JSON.stringify;
   JSON.stringify = function (value) {
     try {
-      if (value && typeof value === "object" && (value.op === 2 || value.op === "2"))
-        value = injectOp2(value);
+      if (value && typeof value === "object") {
+        if (value.op === 6 || value.op === "6") value = blockResume(value);
+        else if (value.op === 2 || value.op === "2") value = injectOp2(value);
+      }
     } catch (_e) {}
     return orig.apply(this, arguments);
   };
   keep(function () {
     JSON.stringify = orig;
   });
-  log("patched JSON.stringify");
+  log("JSON.stringify");
 }
 
 function patchSessions() {
@@ -629,35 +758,6 @@ function patchSessions() {
   } catch (_e2) {}
 }
 
-function forceReconnect() {
-  try {
-    var store = M.GatewayStore;
-    if (store && typeof store.disconnect === "function") {
-      store.disconnect();
-      setTimeout(function () {
-        try {
-          if (typeof store.connect === "function") store.connect();
-        } catch (_e) {}
-      }, 600);
-      toast("Gateway reconnect");
-      return true;
-    }
-    if (store && typeof store.getSocket === "function") {
-      var sock = store.getSocket();
-      if (sock && typeof sock.close === "function") {
-        sock.close();
-        toast("Socket closed — wait reconnect");
-        return true;
-      }
-    }
-    toast("Force-stop Endcord once to apply");
-    return false;
-  } catch (e) {
-    toast("Force-stop Endcord once to apply");
-    return false;
-  }
-}
-
 function openPicker() {
   ensure();
   var options = [];
@@ -666,7 +766,12 @@ function openPicker() {
       var pr = PRESETS[key];
       if (!pr) return;
       options.push({
-        label: (storage.profile === key ? "✓ " : "") + pr.label + " (" + key + ")",
+        label:
+          (storage.profile === key ? "✓ " : "") +
+          pr.label +
+          " [" +
+          pr.slot +
+          "]",
         onPress: function () {
           setProfile(key);
         }
@@ -682,15 +787,20 @@ function openPicker() {
       return true;
     }
   } catch (e) {
-    log("sheet fail", String(e));
+    log("sheet", String(e));
   }
-  toast("Active: " + ((PRESETS[storage.profile] && PRESETS[storage.profile].label) || storage.profile));
+  toast(
+    "Active: " +
+      ((PRESETS[storage.profile] && PRESETS[storage.profile].label) ||
+        storage.profile)
+  );
   return false;
 }
 
 function onLoad() {
   try {
     ensure();
+    forceFullIdentify = true;
     resolveModules();
     var n = patchNative();
     var m = patchWSProto(M.WSClass);
@@ -704,23 +814,25 @@ function onLoad() {
     patchJson();
     patchSessions();
     var p = PRESETS[storage.profile] || PRESETS.vr;
-    log("3.1.0 onLoad", p.label, "native=" + n, "metroWS=" + m, "globalWS=" + g);
-    toast("Spoofer 3.1.0 · " + p.label);
-    setTimeout(function () {
-      openPicker();
-    }, 700);
-    setTimeout(function () {
-      forceReconnect();
-    }, 1600);
+    log("3.2.0 onLoad", p.label, p.slot, "native=" + n, "metro=" + m, "global=" + g);
+    toast("Spoofer 3.2.0 · " + p.label + " [" + p.slot + "]");
+    setTimeout(openPicker, 500);
+    setTimeout(forceReconnect, 900);
     setTimeout(function () {
       if (STATS.identifies === 0)
-        toast("No IDENTIFY yet — force-stop Endcord once");
-      else toast("IDENTIFY x" + STATS.identifies + " · " + (storage.lastIdentify || ""));
-    }, 5500);
+        toast("No IDENTIFY — force-stop Endcord once");
+      else
+        toast(
+          "IDENTIFY x" +
+            STATS.identifies +
+            " · " +
+            (storage.lastIdentify || "")
+        );
+    }, 4000);
   } catch (e) {
     log("onLoad error", String(e && e.message ? e.message : e));
     try {
-      toast("Spoofer 3.1.0 loaded (partial)");
+      toast("Spoofer 3.2.0 loaded (partial)");
     } catch (_e) {}
   }
 }
@@ -732,11 +844,17 @@ function onUnload() {
     } catch (_e) {}
   }
   unpatches.length = 0;
-  log("onUnload id=" + STATS.identifies + " native=" + STATS.nativeHits);
+  log(
+    "onUnload id=" +
+      STATS.identifies +
+      " native=" +
+      STATS.nativeHits +
+      " resumeBlocked=" +
+      STATS.resumesBlocked
+  );
 }
 
 function Settings() {
-  /* re-resolve React/Forms if needed (settings can open after load) */
   if (!M.React) {
     try {
       M.React =
@@ -776,22 +894,24 @@ function Settings() {
   var Forms = M.Forms;
   var cur = storage.profile || "vr";
   var label = (PRESETS[cur] && PRESETS[cur].label) || cur;
+  var slot = (PRESETS[cur] && PRESETS[cur].slot) || "?";
   var h =
-    "Spoofer 3.1.0 · " +
+    "Spoofer 3.2.0 · " +
     label +
-    " · ID " +
+    " [" +
+    slot +
+    "] · ID " +
     STATS.identifies +
-    " · native " +
-    STATS.nativeHits;
+    " · blockResume " +
+    STATS.resumesBlocked;
 
   if (React && React.createElement) {
-    /* Forms */
     if (Forms && Forms.FormRow) {
       try {
         var kids = [];
         kids.push(
           React.createElement(Forms.FormRow, {
-            label: "Spoofer 3.1.0",
+            label: "Spoofer 3.2.0",
             subLabel: h
           })
         );
@@ -799,14 +919,14 @@ function Settings() {
         kids.push(
           React.createElement(Forms.FormRow, {
             label: "Pick device",
-            subLabel: "ActionSheet of all profiles",
+            subLabel: "Full IDENTIFY (no resume)",
             onPress: openPicker
           })
         );
         kids.push(
           React.createElement(Forms.FormRow, {
-            label: "Force reconnect",
-            subLabel: "Re-run IDENTIFY with current profile",
+            label: "Force full reconnect",
+            subLabel: "Clear session → IDENTIFY with current profile",
             onPress: forceReconnect
           })
         );
@@ -818,7 +938,14 @@ function Settings() {
             kids.push(
               React.createElement(Forms.FormRow, {
                 label: pr.label + (cur === key ? "  ✓" : ""),
-                subLabel: key + " · " + pr.browser + " / " + pr.os,
+                subLabel:
+                  key +
+                  " · slot " +
+                  pr.slot +
+                  " · " +
+                  pr.browser +
+                  " / " +
+                  pr.device,
                 onPress: function () {
                   setProfile(key);
                 }
@@ -834,11 +961,10 @@ function Settings() {
           );
         return React.createElement(React.Fragment || "div", null, kids);
       } catch (e) {
-        log("Forms settings error", String(e));
+        log("Forms err", String(e));
       }
     }
 
-    /* RN ScrollView — always a real tree so wrench is not blank */
     if (RN && (RN.ScrollView || RN.View) && RN.Text) {
       try {
         var Scroll = RN.ScrollView || RN.View;
@@ -856,7 +982,7 @@ function Settings() {
                 margin: 16
               }
             },
-            "Spoofer 3.1.0 — " + label
+            "Spoofer 3.2.0 — " + label + " [" + slot + "]"
           )
         );
         rows.push(
@@ -870,8 +996,8 @@ function Settings() {
               STATS.identifies +
               " · native " +
               STATS.nativeHits +
-              " · super " +
-              STATS.superCalls
+              " · resumeBlocked " +
+              STATS.resumesBlocked
           )
         );
         rows.push(
@@ -924,7 +1050,7 @@ function Settings() {
                   fontWeight: "600"
                 }
               },
-              "Force reconnect"
+              "Force full reconnect"
             )
           )
         );
@@ -955,12 +1081,12 @@ function Settings() {
                       fontSize: 16
                     }
                   },
-                  (cur === key ? "✓ " : "") + pr.label
+                  (cur === key ? "✓ " : "") + pr.label + " [" + pr.slot + "]"
                 ),
                 React.createElement(
                   RN.Text,
                   { style: { color: "#888", fontSize: 12 } },
-                  key + " · " + pr.browser
+                  pr.browser + " / " + pr.device
                 )
               )
             );
@@ -968,16 +1094,15 @@ function Settings() {
         }
         return React.createElement(Scroll, { style: { flex: 1 } }, rows);
       } catch (e) {
-        log("RN settings error", String(e));
+        log("RN err", String(e));
       }
     }
 
-    /* absolute minimum non-null element */
     try {
       return React.createElement(
         "div",
         { style: { padding: 16, color: "#fff" } },
-        h + " — open ActionSheet"
+        h
       );
     } catch (_e) {}
   }
@@ -985,7 +1110,6 @@ function Settings() {
   try {
     openPicker();
   } catch (_e) {}
-  /* never leave settings as undefined-behavior; null disables nothing once component exists */
   return null;
 }
 
