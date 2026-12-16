@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 2.1.0 by sy \u2014 NativeWebSocket IDENTIFY spoof + Vendetta Forms settings. VR/Quest/desktop/mobile/iOS/console. Enable \u2192 sheet \u2192 force-stop if needed.",
+  "description": "Spoofer 3.1.0 by sy \u2014 Endcord. Cached metro modules, NativeWebSocket IDENTIFY spoof, Forms+RN settings. VR/Quest/desktop/mobile/iOS/console.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "2.1.0",
-  "hash": "a797ee7a5f4b4c7106e0277d35c9081d1c47700ebc1a5f6a20b10c58cfcb9938"
+  "version": "3.1.0",
+  "hash": "87d3bb7fc33ece4f1ee685613d93b29ce140386b444ab8987b2c67973607e613"
 }

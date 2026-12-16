@@ -1,86 +1,42 @@
+(()=>{
 /**
- * Spoofer 2.1.0 by sy
- * Endcord / Revenge / Bunny / Vendetta (RN).
- * NativeWebSocketModule + metro WS + GatewayConnectionStore IDENTIFY inject.
- * Settings: Vendetta Forms pattern (same as working community plugins).
- * No static imports.
+ * Spoofer 3.1.0 by sy — Endcord only.
+ * Loader: vendetta=>{return ${this}} → must return { onLoad, onUnload, settings }.
+ * findByProps is stack-filtered on Endcord: resolve modules once in onLoad, cache them.
  */
 
-var __api = null;
-try { if (typeof bunny !== "undefined" && bunny) __api = bunny; } catch (_e0) {}
-try { if (!__api && typeof vendetta !== "undefined" && vendetta) __api = vendetta; } catch (_e1) {}
-try {
-  if (!__api && typeof globalThis !== "undefined")
-    __api = globalThis.bunny || globalThis.vendetta || globalThis.revenge || null;
-} catch (_e2) {}
-if (!__api) __api = {};
+var storage = vendetta.plugin.storage;
+var logger = vendetta.logger;
+var patcher = vendetta.patcher;
+var metro = vendetta.metro;
+var ui = vendetta.ui || {};
 
-var metro = __api.metro || {};
-var patcher = __api.patcher || {};
-var logger = __api.logger || { log: function () {} };
-
-var storage = null;
-try {
-  if (__api.plugin && __api.plugin.storage) storage = __api.plugin.storage;
-} catch (_e) {}
-try {
-  if (!storage && __api.storage && typeof __api.storage.createStorage === "function")
-    storage = __api.storage.createStorage("spoofer.json");
-} catch (_e2) {}
-if (!storage) storage = { profile: "vr", buildNumber: 0, locale: "en-US" };
-
-function findByProps() {
-  try {
-    if (typeof metro.findByProps === "function")
-      return metro.findByProps.apply(metro, arguments);
-  } catch (_e) {}
-  try {
-    if (typeof metro.find === "function") {
-      var keys = Array.prototype.slice.call(arguments);
-      return metro.find(function (m) {
-        if (!m) return false;
-        for (var i = 0; i < keys.length; i++) if (!(keys[i] in m)) return false;
-        return true;
-      });
-    }
-  } catch (_e2) {}
-  return null;
-}
-function findByStoreName(name) {
-  try {
-    if (typeof metro.findByStoreName === "function") return metro.findByStoreName(name);
-  } catch (_e) {}
-  return null;
-}
-function instead(n, m, f) {
-  try {
-    if (typeof patcher.instead === "function") return patcher.instead(n, m, f);
-  } catch (_e) {}
-  return null;
-}
-function before(n, m, f) {
-  try {
-    if (typeof patcher.before === "function") return patcher.before(n, m, f);
-  } catch (_e) {}
-  return null;
-}
 function log() {
   try {
     var a = ["[Spoofer]"];
     for (var i = 0; i < arguments.length; i++) a.push(arguments[i]);
     if (logger && logger.log) logger.log.apply(logger, a);
-    else if (typeof console !== "undefined") console.log.apply(console, a);
   } catch (_e) {}
 }
 function toast(msg) {
   try {
-    var t = (__api.ui && __api.ui.toasts) || __api.toasts;
-    if (t && typeof t.showToast === "function") {
-      t.showToast(String(msg));
-      return;
-    }
+    if (ui.toasts && ui.toasts.showToast) ui.toasts.showToast(String(msg));
   } catch (_e) {}
   log("toast:", msg);
+}
+
+/* stack-safe: call findByProps only from stable helpers at load */
+function fbp() {
+  try {
+    if (metro.findByProps) return metro.findByProps.apply(metro, arguments);
+  } catch (_e) {}
+  return null;
+}
+function fbs(name) {
+  try {
+    if (metro.findByStoreName) return metro.findByStoreName(name);
+  } catch (_e) {}
+  return null;
 }
 
 var PRESETS = {
@@ -261,31 +217,35 @@ var PRESETS = {
 };
 
 var ORDER = [
-  "vr",
-  "quest",
-  "quest3",
-  "quest2",
-  "mobile",
-  "android",
-  "ios",
-  "desktop",
-  "windows",
-  "macos",
-  "web",
-  "console",
-  "xbox",
-  "playstation"
+  "vr", "quest", "quest3", "quest2",
+  "mobile", "android", "ios",
+  "desktop", "windows", "macos", "web",
+  "console", "xbox", "playstation"
 ];
 
-var STATS = { identifies: 0, headers: 0, superCalls: 0, nativeHits: 0, gwHits: 0 };
+var STATS = { identifies: 0, nativeHits: 0, superCalls: 0, headers: 0 };
 var unpatches = [];
+var M = {
+  React: null,
+  RN: null,
+  Forms: null,
+  GatewayStore: null,
+  SuperProps: null,
+  Http: null,
+  ActionSheet: null,
+  Dispatcher: null,
+  WSClass: null,
+  NativeWS: null
+};
+
 function keep(u) {
   if (typeof u === "function") unpatches.push(u);
 }
 
 function ensure() {
   try {
-    if (typeof storage.profile !== "string" || !PRESETS[storage.profile]) storage.profile = "vr";
+    if (typeof storage.profile !== "string" || !PRESETS[storage.profile])
+      storage.profile = "vr";
     if (typeof storage.buildNumber !== "number") storage.buildNumber = 0;
     if (typeof storage.locale !== "string") storage.locale = "en-US";
   } catch (_e) {}
@@ -349,11 +309,11 @@ function injectOp2(data) {
   try {
     storage.lastIdentify = pr.browser + "/" + pr.os;
   } catch (_e) {}
-  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.os, pr.device || "-");
+  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.os);
   return out;
 }
 
-function injectPayloadString(str) {
+function injectStr(str) {
   if (typeof str !== "string" || str.length < 8) return str;
   if (str.indexOf('"op":2') === -1 && str.indexOf('"op": 2') === -1) return str;
   try {
@@ -364,199 +324,190 @@ function injectPayloadString(str) {
   return str;
 }
 
-function injectLoose(arg0, arg1) {
-  if (arg0 === 2 || arg0 === "2") {
-    if (arg1 && typeof arg1 === "object") {
+function injectLoose(a0, a1) {
+  if (a0 === 2 || a0 === "2") {
+    if (a1 && typeof a1 === "object") {
       var pr = props();
-      arg1.properties = pr;
-      arg1.client_properties = pr;
+      a1.properties = pr;
+      a1.client_properties = pr;
       STATS.identifies++;
-      STATS.gwHits++;
       log("IDENTIFY loose #" + STATS.identifies, pr.browser);
-      return [arg0, arg1];
+      return [a0, a1];
     }
   }
-  if (arg0 && typeof arg0 === "object") {
-    if (arg0.op === 2 || arg0.op === "2") return [injectOp2(arg0), arg1];
-    if (arg0.properties || arg0.client_properties) {
+  if (a0 && typeof a0 === "object") {
+    if (a0.op === 2 || a0.op === "2") return [injectOp2(a0), a1];
+    if (a0.properties || a0.client_properties) {
       var pr2 = props();
-      arg0.properties = pr2;
-      arg0.client_properties = pr2;
+      a0.properties = pr2;
+      a0.client_properties = pr2;
       STATS.identifies++;
     }
   }
-  if (typeof arg0 === "string") return [injectPayloadString(arg0), arg1];
-  return [arg0, arg1];
+  if (typeof a0 === "string") return [injectStr(a0), a1];
+  return [a0, a1];
 }
 
 function setProfile(key) {
+  if (!PRESETS[key]) return;
   try {
-    if (!PRESETS[key]) return;
     storage.profile = key;
-    toast("Spoofer → " + PRESETS[key].label);
-    log("profile", key);
-    setTimeout(function () {
-      try {
-        forceReconnect();
-      } catch (_e) {}
-    }, 300);
+  } catch (_e) {}
+  toast("Spoofer → " + PRESETS[key].label);
+  setTimeout(function () {
+    forceReconnect();
+  }, 400);
+}
+
+function resolveModules() {
+  /* all findByProps from one call site — stack filter stable */
+  try {
+    M.React =
+      (metro.common && metro.common.React) ||
+      fbp("useState", "useEffect", "createElement");
+  } catch (_e) {}
+  try {
+    M.RN =
+      (ui.components && ui.components.General) ||
+      (metro.common && metro.common.ReactNative) ||
+      fbp("View", "Text", "ScrollView");
   } catch (_e2) {}
+  try {
+    M.Forms =
+      (ui.components && ui.components.Forms) ||
+      fbp("FormSection", "FormRow") ||
+      fbp("FormRow", "FormSwitch");
+  } catch (_e3) {}
+  try {
+    M.GatewayStore =
+      fbs("GatewayConnectionStore") ||
+      fbp("getSocket", "isConnected") ||
+      fbp("getSocket", "disconnect");
+  } catch (_e4) {}
+  try {
+    M.SuperProps =
+      fbp("getSuperProperties", "getSuperPropertiesBase64") ||
+      fbp("getSuperProperties") ||
+      fbp("getClientProperties");
+  } catch (_e5) {}
+  try {
+    M.Http = fbp("get", "post", "put", "patch", "del") || fbp("get", "post", "put");
+  } catch (_e6) {}
+  try {
+    M.ActionSheet = fbp("showSimpleActionSheet");
+  } catch (_e7) {}
+  try {
+    M.Dispatcher =
+      (metro.common && metro.common.FluxDispatcher) ||
+      fbp("dispatch", "subscribe") ||
+      fbp("dirtyDispatch");
+  } catch (_e8) {}
+  try {
+    M.WSClass =
+      fbp("OPEN", "CLOSING", "CONNECTING") ||
+      fbp("OPEN", "CLOSED", "CONNECTING");
+  } catch (_e9) {}
+  try {
+    var NM = null;
+    if (M.RN && M.RN.NativeModules) NM = M.RN.NativeModules;
+    if (!NM) {
+      var rn = fbp("NativeModules", "Platform");
+      if (rn) NM = rn.NativeModules;
+    }
+    if (NM) {
+      M.NativeWS =
+        NM.WebSocketModule ||
+        NM.NativeWebSocketModule ||
+        NM.WebsocketModule ||
+        null;
+    }
+  } catch (_e10) {}
+
+  log(
+    "mods",
+    "R=" + !!M.React,
+    "RN=" + !!M.RN,
+    "F=" + !!M.Forms,
+    "GW=" + !!M.GatewayStore,
+    "SP=" + !!M.SuperProps,
+    "HTTP=" + !!M.Http,
+    "AS=" + !!M.ActionSheet,
+    "WS=" + !!M.WSClass,
+    "NWS=" + !!M.NativeWS
+  );
 }
 
-function patchNativeWebSocketModule() {
-  try {
-    var NativeModules = null;
+function patchNative() {
+  if (!M.NativeWS || typeof M.NativeWS.send !== "function") return false;
+  var orig = M.NativeWS.send.bind(M.NativeWS);
+  M.NativeWS.send = function (id, data) {
     try {
-      if (metro.common && metro.common.ReactNative)
-        NativeModules = metro.common.ReactNative.NativeModules;
-    } catch (_e) {}
-    try {
-      if (!NativeModules) {
-        var RN = findByProps("NativeModules", "Platform");
-        if (RN) NativeModules = RN.NativeModules;
+      if (typeof data === "string") {
+        var next = injectStr(data);
+        if (next !== data) STATS.nativeHits++;
+        data = next;
       }
-    } catch (_e2) {}
+    } catch (_e) {}
+    return orig(id, data);
+  };
+  keep(function () {
     try {
-      if (!NativeModules && typeof globalThis !== "undefined" && globalThis.nativeModuleProxy)
-        NativeModules = globalThis.nativeModuleProxy;
-    } catch (_e3) {}
-    if (!NativeModules) {
-      log("native: NativeModules missing");
-      return false;
-    }
-    var names = ["WebSocketModule", "NativeWebSocketModule", "WebsocketModule"];
-    var hit = false;
-    for (var i = 0; i < names.length; i++) {
-      var mod = NativeModules[names[i]];
-      if (!mod || typeof mod.send !== "function") continue;
-      (function (name, m) {
-        var orig = m.send.bind(m);
-        m.send = function (id, data) {
-          try {
-            if (typeof data === "string") {
-              var next = injectPayloadString(data);
-              if (next !== data) STATS.nativeHits++;
-              data = next;
-            }
-          } catch (_e) {}
-          return orig(id, data);
-        };
-        keep(function () {
-          try {
-            m.send = orig;
-          } catch (_e) {}
-        });
-        hit = true;
-        log("native." + name + ".send");
-      })(names[i], mod);
-    }
-    return hit;
-  } catch (e) {
-    log("native fail", String(e));
-    return false;
-  }
+      M.NativeWS.send = orig;
+    } catch (_e) {}
+  });
+  log("patched NativeWS.send");
+  return true;
 }
 
-function patchMetroWebSocketClass() {
-  try {
-    var WS =
-      findByProps("OPEN", "CLOSING", "CONNECTING") ||
-      findByProps("OPEN", "CLOSED", "CONNECTING");
-    if (!WS && typeof WebSocket !== "undefined") WS = WebSocket;
-    if (!WS || !WS.prototype || typeof WS.prototype.send !== "function") {
-      log("metroWS: not found");
-      return false;
-    }
-    var orig = WS.prototype.send;
-    WS.prototype.send = function (data) {
-      try {
-        if (typeof data === "string") data = injectPayloadString(data);
-        else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
-          data = injectOp2(data);
-      } catch (_e) {}
-      return orig.apply(this, arguments);
-    };
-    keep(function () {
-      WS.prototype.send = orig;
-    });
-    log("metroWS.prototype.send");
-    return true;
-  } catch (e) {
-    log("metroWS fail", String(e));
-    return false;
-  }
+function patchWSProto(WS) {
+  if (!WS || !WS.prototype || typeof WS.prototype.send !== "function") return false;
+  var orig = WS.prototype.send;
+  WS.prototype.send = function (data) {
+    try {
+      if (typeof data === "string") data = injectStr(data);
+      else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
+        data = injectOp2(data);
+    } catch (_e) {}
+    return orig.apply(this, arguments);
+  };
+  keep(function () {
+    WS.prototype.send = orig;
+  });
+  return true;
 }
 
-function patchGlobalWebSocket() {
-  try {
-    if (typeof WebSocket === "undefined" || !WebSocket.prototype) return false;
-    var orig = WebSocket.prototype.send;
-    if (typeof orig !== "function") return false;
-    WebSocket.prototype.send = function (data) {
-      try {
-        if (typeof data === "string") data = injectPayloadString(data);
-        else if (data && typeof data === "object" && (data.op === 2 || data.op === "2"))
-          data = injectOp2(data);
-      } catch (_e) {}
-      return orig.apply(this, arguments);
-    };
-    keep(function () {
-      WebSocket.prototype.send = orig;
-    });
-    log("global WebSocket.prototype.send");
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function afterWrapGetSocket(store) {
-  try {
+function patchGateway() {
+  var store = M.GatewayStore;
+  if (!store) return false;
+  if (typeof store.getSocket === "function") {
     var orig = store.getSocket.bind(store);
     store.getSocket = function () {
       var sock = orig.apply(this, arguments);
       try {
         if (sock && typeof sock.send === "function" && !sock.__spoofer) {
-          var osend = sock.send.bind(sock);
+          var os = sock.send.bind(sock);
           sock.send = function (a, b) {
             try {
               var pair = injectLoose(a, b);
               a = pair[0];
               b = pair[1];
             } catch (_e) {}
-            if (b !== undefined) return osend(a, b);
-            return osend(a);
+            if (b !== undefined) return os(a, b);
+            return os(a);
           };
           sock.__spoofer = true;
         }
       } catch (_e2) {}
       return sock;
     };
-    return function () {
+    keep(function () {
       store.getSocket = orig;
-    };
-  } catch (e) {
-    return null;
+    });
   }
-}
-
-function patchGatewaySocket() {
-  try {
-    var store =
-      findByStoreName("GatewayConnectionStore") ||
-      findByProps("getSocket", "isConnected") ||
-      findByProps("getSocket", "disconnect");
-    if (!store) {
-      log("gwStore: not found");
-      return false;
-    }
-    if (typeof store.getSocket === "function") {
-      var u = afterWrapGetSocket(store);
-      if (u) keep(u);
-    }
-    ["send", "sendIdentify", "identify"].forEach(function (fn) {
-      if (typeof store[fn] !== "function") return;
-      var u2 = before(fn, store, function (args) {
+  ["send", "sendIdentify", "identify"].forEach(function (fn) {
+    if (typeof store[fn] !== "function") return;
+    try {
+      var u = patcher.before(fn, store, function (args) {
         try {
           if (!args) return;
           var pair = injectLoose(args[0], args[1]);
@@ -564,79 +515,59 @@ function patchGatewaySocket() {
           if (pair[1] !== undefined) args[1] = pair[1];
         } catch (_e) {}
       });
-      if (u2) keep(u2);
-      log("gwStore." + fn);
-    });
-    return true;
-  } catch (e) {
-    log("gwStore fail", String(e));
-    return false;
-  }
+      if (u) keep(u);
+    } catch (_e2) {}
+  });
+  log("patched GatewayStore");
+  return true;
 }
 
 function patchSuper() {
-  var tries = [
-    ["getSuperProperties", "getSuperPropertiesBase64"],
-    ["getSuperProperties"],
-    ["getClientProperties"],
-    ["getEncodedSuperProperties"]
-  ];
-  for (var i = 0; i < tries.length; i++) {
-    try {
-      var mod = findByProps.apply(null, tries[i]);
-      if (!mod) continue;
-      ["getSuperProperties", "getClientProperties"].forEach(function (fn) {
-        if (typeof mod[fn] !== "function") return;
-        var orig = mod[fn];
-        mod[fn] = function () {
-          STATS.superCalls++;
-          return props();
-        };
-        keep(function () {
-          try {
-            mod[fn] = orig;
-          } catch (_e) {}
-        });
-        var u = instead(fn, mod, function () {
-          STATS.superCalls++;
-          return props();
-        });
-        if (u) keep(u);
-        log("super." + fn);
-      });
-      ["getSuperPropertiesBase64", "getEncodedSuperProperties"].forEach(function (fn) {
-        if (typeof mod[fn] !== "function") return;
-        var orig = mod[fn];
-        mod[fn] = function () {
-          STATS.superCalls++;
-          return b64(props());
-        };
-        keep(function () {
-          try {
-            mod[fn] = orig;
-          } catch (_e) {}
-        });
-        log("super." + fn);
-      });
-    } catch (e) {
-      log("super skip", String(e));
-    }
+  var mod = M.SuperProps;
+  if (!mod) return;
+  if (typeof mod.getSuperProperties === "function") {
+    var o1 = mod.getSuperProperties;
+    mod.getSuperProperties = function () {
+      STATS.superCalls++;
+      return props();
+    };
+    keep(function () {
+      mod.getSuperProperties = o1;
+    });
   }
+  if (typeof mod.getSuperPropertiesBase64 === "function") {
+    var o2 = mod.getSuperPropertiesBase64;
+    mod.getSuperPropertiesBase64 = function () {
+      STATS.superCalls++;
+      return b64(props());
+    };
+    keep(function () {
+      mod.getSuperPropertiesBase64 = o2;
+    });
+  }
+  if (typeof mod.getClientProperties === "function") {
+    var o3 = mod.getClientProperties;
+    mod.getClientProperties = function () {
+      STATS.superCalls++;
+      return props();
+    };
+    keep(function () {
+      mod.getClientProperties = o3;
+    });
+  }
+  log("patched SuperProps");
 }
 
 function patchHttp() {
-  try {
-    var Http =
-      findByProps("get", "post", "put", "patch", "del") ||
-      findByProps("get", "post", "put");
-    if (!Http) return;
-    ["get", "post", "put", "patch", "del", "delete"].forEach(function (m) {
-      if (typeof Http[m] !== "function") return;
-      var u = before(m, Http, function (args) {
+  var Http = M.Http;
+  if (!Http) return;
+  ["get", "post", "put", "patch", "del", "delete"].forEach(function (m) {
+    if (typeof Http[m] !== "function") return;
+    try {
+      var u = patcher.before(m, Http, function (args) {
         try {
           if (!args || !args.length) return;
           var pr = props();
-          var xsp = b64(pr);
           var optIdx = typeof args[0] === "string" ? 1 : 0;
           if (!args[optIdx] || typeof args[optIdx] !== "object") {
             if (optIdx === 1) args[1] = { headers: {} };
@@ -646,7 +577,7 @@ function patchHttp() {
           var old = args[optIdx].headers || {};
           var k;
           for (k in old) if (Object.prototype.hasOwnProperty.call(old, k)) h[k] = old[k];
-          h["X-Super-Properties"] = xsp;
+          h["X-Super-Properties"] = b64(pr);
           if (pr.browser_user_agent) h["User-Agent"] = pr.browser_user_agent;
           h["X-Discord-Locale"] = pr.system_locale || "en-US";
           args[optIdx].headers = h;
@@ -654,80 +585,31 @@ function patchHttp() {
         } catch (_e) {}
       });
       if (u) keep(u);
-    });
-    log("http");
-  } catch (e) {
-    log("http fail", String(e));
-  }
-}
-
-function patchXHR() {
-  try {
-    var XHR = typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null;
-    if (!XHR || !XHR.prototype) return;
-    var origSet = XHR.prototype.setRequestHeader;
-    var origSend = XHR.prototype.send;
-    XHR.prototype.setRequestHeader = function (name, value) {
-      try {
-        var lower = String(name || "").toLowerCase();
-        if (lower === "x-super-properties") {
-          value = b64(props());
-          STATS.headers++;
-        } else if (lower === "user-agent") {
-          var ua = props().browser_user_agent;
-          if (ua) value = ua;
-        }
-      } catch (_e) {}
-      return origSet.apply(this, arguments);
-    };
-    XHR.prototype.send = function () {
-      try {
-        var pr = props();
-        try {
-          origSet.call(this, "X-Super-Properties", b64(pr));
-        } catch (_e) {}
-        if (pr.browser_user_agent) {
-          try {
-            origSet.call(this, "User-Agent", pr.browser_user_agent);
-          } catch (_e2) {}
-        }
-      } catch (_e3) {}
-      return origSend.apply(this, arguments);
-    };
-    keep(function () {
-      XHR.prototype.setRequestHeader = origSet;
-      XHR.prototype.send = origSend;
-    });
-    log("xhr");
-  } catch (e) {
-    log("xhr fail", String(e));
-  }
+    } catch (_e2) {}
+  });
+  log("patched Http");
 }
 
 function patchJson() {
-  try {
-    var orig = JSON.stringify;
-    JSON.stringify = function (value) {
-      try {
-        if (value && typeof value === "object" && (value.op === 2 || value.op === "2"))
-          value = injectOp2(value);
-      } catch (_e) {}
-      return orig.apply(this, arguments);
-    };
-    keep(function () {
-      JSON.stringify = orig;
-    });
-    log("json");
-  } catch (e) {
-    log("json fail", String(e));
-  }
+  var orig = JSON.stringify;
+  JSON.stringify = function (value) {
+    try {
+      if (value && typeof value === "object" && (value.op === 2 || value.op === "2"))
+        value = injectOp2(value);
+    } catch (_e) {}
+    return orig.apply(this, arguments);
+  };
+  keep(function () {
+    JSON.stringify = orig;
+  });
+  log("patched JSON.stringify");
 }
 
 function patchSessions() {
+  var Dispatcher = M.Dispatcher;
+  if (!Dispatcher || typeof Dispatcher.subscribe !== "function") return;
   try {
-    var Dispatcher = findByProps("dispatch", "subscribe") || findByProps("dirtyDispatch");
-    if (!Dispatcher || typeof Dispatcher.subscribe !== "function") return;
-    function onSessions(action) {
+    var unsub = Dispatcher.subscribe("SESSIONS_REPLACE", function (action) {
       try {
         var sessions = (action && (action.sessions || action.sessionData)) || [];
         if (!Array.isArray(sessions)) sessions = [];
@@ -736,37 +618,27 @@ function patchSessions() {
           var s = sessions[i] || {};
           var ci = s.client_info || s.clientInfo || {};
           bits.push(
-            String(ci.client || ci.browser || s.client || "?") +
-              "/" +
-              String(ci.os || s.os || "")
+            String(ci.client || ci.browser || "?") + "/" + String(ci.os || "")
           );
         }
-        log("SESSIONS", bits.join(", "));
         if (bits.length) toast("Sessions: " + bits.slice(0, 3).join(" · "));
+        log("SESSIONS", bits.join(", "));
       } catch (_e) {}
-    }
-    var unsub = Dispatcher.subscribe("SESSIONS_REPLACE", onSessions);
+    });
     if (typeof unsub === "function") keep(unsub);
-    log("flux");
-  } catch (e) {
-    log("sessions skip", String(e));
-  }
+  } catch (_e2) {}
 }
 
 function forceReconnect() {
   try {
-    var store =
-      findByStoreName("GatewayConnectionStore") ||
-      findByProps("getSocket", "disconnect") ||
-      findByProps("disconnect", "connect");
+    var store = M.GatewayStore;
     if (store && typeof store.disconnect === "function") {
       store.disconnect();
-      log("disconnect()");
       setTimeout(function () {
         try {
           if (typeof store.connect === "function") store.connect();
         } catch (_e) {}
-      }, 500);
+      }, 600);
       toast("Gateway reconnect");
       return true;
     }
@@ -778,356 +650,348 @@ function forceReconnect() {
         return true;
       }
     }
-    toast("Force-stop Endcord to apply spoof");
+    toast("Force-stop Endcord once to apply");
     return false;
   } catch (e) {
-    log("reconnect fail", String(e));
-    toast("Force-stop Endcord to apply spoof");
+    toast("Force-stop Endcord once to apply");
     return false;
   }
 }
 
-function openProfilePicker() {
+function openPicker() {
+  ensure();
+  var options = [];
+  for (var i = 0; i < ORDER.length; i++) {
+    (function (key) {
+      var pr = PRESETS[key];
+      if (!pr) return;
+      options.push({
+        label: (storage.profile === key ? "✓ " : "") + pr.label + " (" + key + ")",
+        onPress: function () {
+          setProfile(key);
+        }
+      });
+    })(ORDER[i]);
+  }
   try {
-    ensure();
-    var options = [];
-    for (var i = 0; i < ORDER.length; i++) {
-      (function (key) {
-        var pr = PRESETS[key];
-        if (!pr) return;
-        var cur = storage.profile === key;
-        options.push({
-          label: (cur ? "✓ " : "") + pr.label + " (" + key + ")",
-          onPress: function () {
-            setProfile(key);
-          }
-        });
-      })(ORDER[i]);
-    }
-    var sheet = findByProps("showSimpleActionSheet");
-    if (sheet && typeof sheet.showSimpleActionSheet === "function") {
-      sheet.showSimpleActionSheet({
-        header: {
-          title: "Spoofer — pick device (" + (storage.profile || "vr") + ")"
-        },
+    if (M.ActionSheet && M.ActionSheet.showSimpleActionSheet) {
+      M.ActionSheet.showSimpleActionSheet({
+        header: { title: "Spoofer — " + (storage.profile || "vr") },
         options: options
       });
       return true;
     }
-    toast("Active: " + ((PRESETS[storage.profile] && PRESETS[storage.profile].label) || storage.profile));
-    return false;
   } catch (e) {
-    log("picker", String(e));
-    return false;
+    log("sheet fail", String(e));
   }
+  toast("Active: " + ((PRESETS[storage.profile] && PRESETS[storage.profile].label) || storage.profile));
+  return false;
 }
 
-function start() {
+function onLoad() {
   try {
     ensure();
-    var n = patchNativeWebSocketModule();
-    var m = patchMetroWebSocketClass();
-    var g = patchGlobalWebSocket();
-    patchGatewaySocket();
+    resolveModules();
+    var n = patchNative();
+    var m = patchWSProto(M.WSClass);
+    var g = false;
+    try {
+      if (typeof WebSocket !== "undefined") g = patchWSProto(WebSocket);
+    } catch (_e) {}
+    patchGateway();
     patchSuper();
     patchHttp();
-    patchXHR();
     patchJson();
     patchSessions();
-
     var p = PRESETS[storage.profile] || PRESETS.vr;
-    log("2.1.0 start", p.label, "native=" + n, "metroWS=" + m, "globalWS=" + g);
-    toast("Spoofer 2.1.0 · " + p.label);
-
+    log("3.1.0 onLoad", p.label, "native=" + n, "metroWS=" + m, "globalWS=" + g);
+    toast("Spoofer 3.1.0 · " + p.label);
     setTimeout(function () {
-      try {
-        openProfilePicker();
-      } catch (_e) {}
+      openPicker();
     }, 700);
-
     setTimeout(function () {
-      try {
-        forceReconnect();
-      } catch (_e) {}
-    }, 1500);
-
+      forceReconnect();
+    }, 1600);
     setTimeout(function () {
-      if (STATS.identifies === 0) {
+      if (STATS.identifies === 0)
         toast("No IDENTIFY yet — force-stop Endcord once");
-      } else {
-        toast("IDENTIFY x" + STATS.identifies + " · " + (storage.lastIdentify || ""));
-      }
-    }, 5000);
+      else toast("IDENTIFY x" + STATS.identifies + " · " + (storage.lastIdentify || ""));
+    }, 5500);
   } catch (e) {
-    log("start error", String(e));
+    log("onLoad error", String(e && e.message ? e.message : e));
     try {
-      toast("Spoofer 2.1.0 loaded");
+      toast("Spoofer 3.1.0 loaded (partial)");
     } catch (_e) {}
   }
 }
 
-function stop() {
-  try {
-    for (var i = 0; i < unpatches.length; i++) {
-      try {
-        unpatches[i]();
-      } catch (_e) {}
-    }
-    unpatches.length = 0;
-    log("stop id=" + STATS.identifies + " native=" + STATS.nativeHits);
-  } catch (e) {
-    log("stop error", String(e));
+function onUnload() {
+  for (var i = 0; i < unpatches.length; i++) {
+    try {
+      unpatches[i]();
+    } catch (_e) {}
   }
-}
-
-/* ---- Vendetta settings (Forms + RN ScrollView, never null) ---- */
-
-function getReact() {
-  try {
-    if (metro.common && metro.common.React) return metro.common.React;
-  } catch (_e) {}
-  try {
-    var r = findByProps("useState", "useEffect", "createElement");
-    if (r && r.createElement) return r;
-  } catch (_e2) {}
-  return null;
-}
-function getRN() {
-  try {
-    if (metro.common && metro.common.ReactNative) return metro.common.ReactNative;
-  } catch (_e) {}
-  try {
-    return findByProps("View", "Text", "ScrollView", "TouchableOpacity");
-  } catch (_e2) {}
-  return null;
-}
-function getForms() {
-  /* Vendetta path used by working community plugins */
-  try {
-    if (__api.ui && __api.ui.components && __api.ui.components.Forms)
-      return __api.ui.components.Forms;
-  } catch (_e) {}
-  try {
-    return findByProps("FormSection", "FormRow") || findByProps("FormRow", "FormSwitch");
-  } catch (_e2) {}
-  return null;
+  unpatches.length = 0;
+  log("onUnload id=" + STATS.identifies + " native=" + STATS.nativeHits);
 }
 
 function Settings() {
-  var React = getReact();
-  var RN = getRN();
-  var Forms = getForms();
+  /* re-resolve React/Forms if needed (settings can open after load) */
+  if (!M.React) {
+    try {
+      M.React =
+        (metro.common && metro.common.React) ||
+        fbp("useState", "useEffect", "createElement");
+    } catch (_e) {}
+  }
+  if (!M.RN) {
+    try {
+      M.RN =
+        (ui.components && ui.components.General) ||
+        (metro.common && metro.common.ReactNative) ||
+        fbp("View", "Text", "ScrollView");
+    } catch (_e2) {}
+  }
+  if (!M.Forms) {
+    try {
+      M.Forms =
+        (ui.components && ui.components.Forms) ||
+        fbp("FormSection", "FormRow");
+    } catch (_e3) {}
+  }
+  if (!M.ActionSheet) {
+    try {
+      M.ActionSheet = fbp("showSimpleActionSheet");
+    } catch (_e4) {}
+  }
 
   try {
-    if (__api.storage && typeof __api.storage.useProxy === "function")
-      __api.storage.useProxy(storage);
+    if (vendetta.storage && vendetta.storage.useProxy)
+      vendetta.storage.useProxy(storage);
   } catch (_e) {}
 
   ensure();
+  var React = M.React;
+  var RN = M.RN;
+  var Forms = M.Forms;
   var cur = storage.profile || "vr";
   var label = (PRESETS[cur] && PRESETS[cur].label) || cur;
+  var h =
+    "Spoofer 3.1.0 · " +
+    label +
+    " · ID " +
+    STATS.identifies +
+    " · native " +
+    STATS.nativeHits;
 
-  /* Path 1: Vendetta Forms (same as nexpid / CustomRpc community plugins) */
-  if (React && Forms && Forms.FormRow) {
-    try {
-      var kids = [];
-      kids.push(
-        React.createElement(Forms.FormRow, {
-          label: "Spoofer 2.1.0",
-          subLabel: "Active: " + label + " · ID " + STATS.identifies + " · native " + STATS.nativeHits
-        })
-      );
-      if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
-      kids.push(
-        React.createElement(Forms.FormRow, {
-          label: "Pick device (sheet)",
-          subLabel: "Opens ActionSheet with all profiles",
-          onPress: function () {
-            openProfilePicker();
-          }
-        })
-      );
-      kids.push(
-        React.createElement(Forms.FormRow, {
-          label: "Force reconnect",
-          subLabel: "Drop gateway so IDENTIFY runs again",
-          onPress: function () {
-            forceReconnect();
-          }
-        })
-      );
-      if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
-      for (var i = 0; i < ORDER.length; i++) {
-        (function (key) {
-          var pr = PRESETS[key];
-          if (!pr) return;
-          kids.push(
-            React.createElement(Forms.FormRow, {
-              label: pr.label + (cur === key ? "  ✓" : ""),
-              subLabel: key + " · " + pr.browser + " / " + pr.os,
-              onPress: function () {
-                setProfile(key);
-              }
-            })
-          );
-        })(ORDER[i]);
-      }
-      if (Forms.FormSection)
-        return React.createElement(Forms.FormSection, { title: "Device spoof" }, kids);
-      return React.createElement(React.Fragment || "div", null, kids);
-    } catch (e) {
-      log("forms settings fail", String(e));
-    }
-  }
-
-  /* Path 2: React Native ScrollView — always visible */
-  if (React && RN && RN.ScrollView && RN.Text) {
-    try {
-      var rows = [];
-      var Touch = RN.TouchableOpacity || RN.Pressable || RN.View;
-      rows.push(
-        React.createElement(
-          RN.Text,
-          {
-            key: "h",
-            style: { color: "#fff", fontSize: 18, fontWeight: "700", margin: 16 }
-          },
-          "Spoofer 2.1.0 — " + label
-        )
-      );
-      rows.push(
-        React.createElement(
-          RN.Text,
-          {
-            key: "s",
-            style: { color: "#888", marginHorizontal: 16, marginBottom: 8 }
-          },
-          "ID " +
-            STATS.identifies +
-            " · native " +
-            STATS.nativeHits +
-            " · super " +
-            STATS.superCalls
-        )
-      );
-      rows.push(
-        React.createElement(
-          Touch,
-          {
-            key: "pick",
-            onPress: function () {
-              openProfilePicker();
-            },
-            style: {
-              padding: 14,
-              backgroundColor: "#5865F2",
-              marginHorizontal: 16,
-              borderRadius: 8,
-              marginBottom: 8
-            }
-          },
-          React.createElement(
-            RN.Text,
-            { style: { color: "#fff", textAlign: "center", fontWeight: "600" } },
-            "Pick device"
-          )
-        )
-      );
-      rows.push(
-        React.createElement(
-          Touch,
-          {
-            key: "rc",
-            onPress: function () {
-              forceReconnect();
-            },
-            style: {
-              padding: 14,
-              backgroundColor: "#ED4245",
-              marginHorizontal: 16,
-              borderRadius: 8,
-              marginBottom: 12
-            }
-          },
-          React.createElement(
-            RN.Text,
-            { style: { color: "#fff", textAlign: "center", fontWeight: "600" } },
-            "Force reconnect"
-          )
-        )
-      );
-      for (var j = 0; j < ORDER.length; j++) {
-        (function (key) {
-          var pr = PRESETS[key];
-          if (!pr) return;
-          rows.push(
-            React.createElement(
-              Touch,
-              {
-                key: key,
+  if (React && React.createElement) {
+    /* Forms */
+    if (Forms && Forms.FormRow) {
+      try {
+        var kids = [];
+        kids.push(
+          React.createElement(Forms.FormRow, {
+            label: "Spoofer 3.1.0",
+            subLabel: h
+          })
+        );
+        if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
+        kids.push(
+          React.createElement(Forms.FormRow, {
+            label: "Pick device",
+            subLabel: "ActionSheet of all profiles",
+            onPress: openPicker
+          })
+        );
+        kids.push(
+          React.createElement(Forms.FormRow, {
+            label: "Force reconnect",
+            subLabel: "Re-run IDENTIFY with current profile",
+            onPress: forceReconnect
+          })
+        );
+        if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
+        for (var i = 0; i < ORDER.length; i++) {
+          (function (key) {
+            var pr = PRESETS[key];
+            if (!pr) return;
+            kids.push(
+              React.createElement(Forms.FormRow, {
+                label: pr.label + (cur === key ? "  ✓" : ""),
+                subLabel: key + " · " + pr.browser + " / " + pr.os,
                 onPress: function () {
                   setProfile(key);
-                },
+                }
+              })
+            );
+          })(ORDER[i]);
+        }
+        if (Forms.FormSection)
+          return React.createElement(
+            Forms.FormSection,
+            { title: "Device spoof" },
+            kids
+          );
+        return React.createElement(React.Fragment || "div", null, kids);
+      } catch (e) {
+        log("Forms settings error", String(e));
+      }
+    }
+
+    /* RN ScrollView — always a real tree so wrench is not blank */
+    if (RN && (RN.ScrollView || RN.View) && RN.Text) {
+      try {
+        var Scroll = RN.ScrollView || RN.View;
+        var Touch = RN.TouchableOpacity || RN.Pressable || RN.View;
+        var rows = [];
+        rows.push(
+          React.createElement(
+            RN.Text,
+            {
+              key: "h",
+              style: {
+                color: "#fff",
+                fontSize: 18,
+                fontWeight: "700",
+                margin: 16
+              }
+            },
+            "Spoofer 3.1.0 — " + label
+          )
+        );
+        rows.push(
+          React.createElement(
+            RN.Text,
+            {
+              key: "s",
+              style: { color: "#888", marginHorizontal: 16, marginBottom: 12 }
+            },
+            "ID " +
+              STATS.identifies +
+              " · native " +
+              STATS.nativeHits +
+              " · super " +
+              STATS.superCalls
+          )
+        );
+        rows.push(
+          React.createElement(
+            Touch,
+            {
+              key: "pick",
+              onPress: openPicker,
+              style: {
+                padding: 14,
+                backgroundColor: "#5865F2",
+                marginHorizontal: 16,
+                borderRadius: 8,
+                marginBottom: 8
+              }
+            },
+            React.createElement(
+              RN.Text,
+              {
                 style: {
-                  paddingVertical: 14,
-                  paddingHorizontal: 16,
-                  borderBottomWidth: 1,
-                  borderBottomColor: "#333"
+                  color: "#fff",
+                  textAlign: "center",
+                  fontWeight: "600"
                 }
               },
+              "Pick device"
+            )
+          )
+        );
+        rows.push(
+          React.createElement(
+            Touch,
+            {
+              key: "rc",
+              onPress: forceReconnect,
+              style: {
+                padding: 14,
+                backgroundColor: "#ED4245",
+                marginHorizontal: 16,
+                borderRadius: 8,
+                marginBottom: 12
+              }
+            },
+            React.createElement(
+              RN.Text,
+              {
+                style: {
+                  color: "#fff",
+                  textAlign: "center",
+                  fontWeight: "600"
+                }
+              },
+              "Force reconnect"
+            )
+          )
+        );
+        for (var j = 0; j < ORDER.length; j++) {
+          (function (key) {
+            var pr = PRESETS[key];
+            if (!pr) return;
+            rows.push(
               React.createElement(
-                RN.Text,
+                Touch,
                 {
+                  key: key,
+                  onPress: function () {
+                    setProfile(key);
+                  },
                   style: {
-                    color: cur === key ? "#5865F2" : "#fff",
-                    fontSize: 16
+                    paddingVertical: 14,
+                    paddingHorizontal: 16,
+                    borderBottomWidth: 1,
+                    borderBottomColor: "#333"
                   }
                 },
-                (cur === key ? "✓ " : "") + pr.label
-              ),
-              React.createElement(
-                RN.Text,
-                { style: { color: "#888", fontSize: 12 } },
-                key + " · " + pr.browser
+                React.createElement(
+                  RN.Text,
+                  {
+                    style: {
+                      color: cur === key ? "#5865F2" : "#fff",
+                      fontSize: 16
+                    }
+                  },
+                  (cur === key ? "✓ " : "") + pr.label
+                ),
+                React.createElement(
+                  RN.Text,
+                  { style: { color: "#888", fontSize: 12 } },
+                  key + " · " + pr.browser
+                )
               )
-            )
-          );
-        })(ORDER[j]);
+            );
+          })(ORDER[j]);
+        }
+        return React.createElement(Scroll, { style: { flex: 1 } }, rows);
+      } catch (e) {
+        log("RN settings error", String(e));
       }
-      return React.createElement(RN.ScrollView, { style: { flex: 1 } }, rows);
-    } catch (e) {
-      log("rn settings fail", String(e));
     }
-  }
 
-  /* Path 3: open sheet + minimal element so wrench is not blank */
-  try {
-    openProfilePicker();
-  } catch (_e) {}
-  if (React) {
+    /* absolute minimum non-null element */
     try {
       return React.createElement(
         "div",
-        null,
-        "Spoofer 2.1.0 · " + label + " — use ActionSheet"
+        { style: { padding: 16, color: "#fff" } },
+        h + " — open ActionSheet"
       );
-    } catch (_e2) {}
+    } catch (_e) {}
   }
-  /* last resort: return a function that still opens the sheet next frame */
+
+  try {
+    openPicker();
+  } catch (_e) {}
+  /* never leave settings as undefined-behavior; null disables nothing once component exists */
   return null;
 }
 
-/* Vendetta / Revenge export shape (nexpid pattern: settings = Component) */
-var plugin = {
-  onLoad: start,
-  onUnload: stop,
-  start: start,
-  stop: stop,
-  settings: Settings,
-  SettingsComponent: Settings
+return {
+  onLoad: onLoad,
+  onUnload: onUnload,
+  settings: Settings
 };
-plugin.default = plugin;
-
-try {
-  if (typeof module !== "undefined" && module.exports) module.exports = plugin;
-} catch (_e) {}
+})()
