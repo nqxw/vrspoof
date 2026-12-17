@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 3.2.0 by sy \u2014 Endcord. VR uses device=Discord VR for headset slot. Blocks RESUME for fast full IDENTIFY. Console/desktop/mobile/web.",
+  "description": "Spoofer 4.3.0 by sy \u2014 Endcord. NativeWS multi-arg, deep SESSIONS_REPLACE, FluxDispatcher priority, double stamp, diagnostics.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "3.2.0",
-  "hash": "e1278ee4c922a9c9ca93182225c134ed55b9bb7e2d6c9a7f524d280a416b5642"
+  "version": "4.3.0",
+  "hash": "0817ab4c662432efda1b89c43c40681963c0b650f9d954e38f0b18140a247df1"
 }

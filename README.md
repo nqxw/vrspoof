@@ -1,1 +1,1 @@
-Endcord. Delete old Spoofer first. Root manifest.json + index.js
+Endcord. Delete old Spoofer. Root: manifest.json + index.js

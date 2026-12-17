@@ -1,1121 +1,389 @@
 (()=>{
 /**
- * Spoofer 3.2.0 by sy — Endcord only.
- * vendetta=>{return ${this}} → { onLoad, onUnload, settings }
- *
- * VR headset icon needs browser+device = "Discord VR" (not Quest model name).
- * Fast switch: clear session so gateway does full IDENTIFY, not RESUME.
+ * Spoofer 4.3.0 by sy — Endcord only.
+ * Pass 4.3.0:
+ *  - NativeWS multi-arg + binary skip safety
+ *  - FluxDispatcher from metro.common first
+ *  - SESSIONS_REPLACE deep payload walk
+ *  - stamp SuperProps before every reconnect
+ *  - alias keys + status line in settings
  */
+var storage=vendetta.plugin.storage,logger=vendetta.logger,patcher=vendetta.patcher,metro=vendetta.metro,ui=vendetta.ui||{};
+function log(){try{var a=["[Spoofer]"];for(var i=0;i<arguments.length;i++)a.push(arguments[i]);if(logger&&logger.log)logger.log.apply(logger,a);}catch(_e){}}
+function toast(m){try{if(ui.toasts&&ui.toasts.showToast)ui.toasts.showToast(String(m));}catch(_e){}log("toast:",m);}
+function fbp(){try{if(metro.findByProps)return metro.findByProps.apply(metro,arguments);}catch(_e){}return null;}
+function fbs(n){try{if(metro.findByStoreName)return metro.findByStoreName(n);}catch(_e){}return null;}
 
-var storage = vendetta.plugin.storage;
-var logger = vendetta.logger;
-var patcher = vendetta.patcher;
-var metro = vendetta.metro;
-var ui = vendetta.ui || {};
+var PRESETS={
 
-function log() {
-  try {
-    var a = ["[Spoofer]"];
-    for (var i = 0; i < arguments.length; i++) a.push(arguments[i]);
-    if (logger && logger.log) logger.log.apply(logger, a);
-  } catch (_e) {}
-}
-function toast(msg) {
-  try {
-    if (ui.toasts && ui.toasts.showToast) ui.toasts.showToast(String(msg));
-  } catch (_e) {}
-  log("toast:", msg);
-}
-function fbp() {
-  try {
-    if (metro.findByProps) return metro.findByProps.apply(metro, arguments);
-  } catch (_e) {}
-  return null;
-}
-function fbs(name) {
-  try {
-    if (metro.findByStoreName) return metro.findByStoreName(name);
-  } catch (_e) {}
-  return null;
-}
+  "desktop":{"label":"Windows Desktop","os":"Windows","browser":"Discord Client","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36","browser_version":"42.9.0","os_version":"10.0.19045","client_build_number":675174,"release_channel":"stable","slot":"desktop","client_version":"1.0.9266","os_arch":"x64","app_arch":"x64","native_build_number":94186,"os_sdk_version":"19045"},
+  "windows":{"label":"Windows Desktop","os":"Windows","browser":"Discord Client","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36","browser_version":"42.9.0","os_version":"10.0.19045","client_build_number":675174,"release_channel":"stable","slot":"desktop","client_version":"1.0.9266","os_arch":"x64","app_arch":"x64","native_build_number":94186,"os_sdk_version":"19045"},
+  "macos":{"label":"macOS Desktop","os":"Mac OS X","browser":"Discord Client","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36","browser_version":"42.9.0","os_version":"14.5.0","client_build_number":675174,"release_channel":"stable","slot":"desktop","client_version":"1.0.9266","os_arch":"x64","app_arch":"x64","native_build_number":94186,"os_sdk_version":"19045"},
+  "linux":{"label":"Linux Desktop","os":"Linux","browser":"Discord Client","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36","browser_version":"42.9.0","os_version":"6.5.0","client_build_number":675174,"release_channel":"stable","slot":"desktop","client_version":"1.0.9266","os_arch":"x64","app_arch":"x64","native_build_number":94186,"os_sdk_version":"19045"},
+  "web":{"label":"Web","os":"Windows","browser":"Chrome","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36","browser_version":"156.0.0.0","os_version":"10.0.19045","client_build_number":675174,"release_channel":"stable","slot":"web"},
+  "browser":{"label":"Web","os":"Windows","browser":"Chrome","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36","browser_version":"156.0.0.0","os_version":"10.0.19045","client_build_number":675174,"release_channel":"stable","slot":"web"},
+  "mobile":{"label":"Android","os":"Android","browser":"Discord Android","device":"Pixel 8","system_locale":"en-US","browser_user_agent":"Discord-Android/351.11;ROM:14;Device:Pixel 8","browser_version":"351.11","os_version":"14","client_build_number":351011,"release_channel":"stable","slot":"mobile","client_version":"351.11"},
+  "android":{"label":"Android","os":"Android","browser":"Discord Android","device":"Pixel 8","system_locale":"en-US","browser_user_agent":"Discord-Android/351.11;ROM:14;Device:Pixel 8","browser_version":"351.11","os_version":"14","client_build_number":351011,"release_channel":"stable","slot":"mobile","client_version":"351.11"},
+  "phone":{"label":"Phone","os":"Android","browser":"Discord Android","device":"Pixel 8","system_locale":"en-US","browser_user_agent":"Discord-Android/351.11;ROM:14;Device:Pixel 8","browser_version":"351.11","os_version":"14","client_build_number":351011,"release_channel":"stable","slot":"mobile","client_version":"351.11"},
+  "ios":{"label":"iOS","os":"iOS","browser":"Discord iOS","device":"iPhone16,2","system_locale":"en-US","browser_user_agent":"Discord/269.16 CFNetwork/1474 Darwin/23.0.0","browser_version":"269.16","os_version":"18.5","client_build_number":269016,"release_channel":"stable","slot":"mobile","client_version":"269.16"},
+  "iphone":{"label":"iPhone","os":"iOS","browser":"Discord iOS","device":"iPhone16,2","system_locale":"en-US","browser_user_agent":"Discord/269.16 CFNetwork/1474 Darwin/23.0.0","browser_version":"269.16","os_version":"18.5","client_build_number":269016,"release_channel":"stable","slot":"mobile","client_version":"269.16"},
+  "ipad":{"label":"iPad","os":"iOS","browser":"Discord iOS","device":"iPad13,4","system_locale":"en-US","browser_user_agent":"Discord/269.16 CFNetwork/1474 Darwin/23.0.0","browser_version":"269.16","os_version":"18.5","client_build_number":269016,"release_channel":"stable","slot":"mobile","client_version":"269.16"},
+  "vr":{"label":"Discord VR","os":"android","browser":"Discord VR","device":"Oculus Quest 3","system_locale":"en-US","browser_user_agent":"DiscordVR/25.0.0 (Android 12; Quest 3)","browser_version":"25.0.0","os_version":"12","client_build_number":23791,"release_channel":"stable","slot":"vr","client_version":"23.7.91"},
+  "quest":{"label":"Meta Quest","os":"android","browser":"Discord VR","device":"Oculus Quest 3","system_locale":"en-US","browser_user_agent":"DiscordVR/25.0.0 (Android 12; Quest 3)","browser_version":"25.0.0","os_version":"12","client_build_number":23791,"release_channel":"stable","slot":"vr","client_version":"23.7.91"},
+  "quest3":{"label":"Meta Quest 3","os":"android","browser":"Discord VR","device":"Oculus Quest 3","system_locale":"en-US","browser_user_agent":"DiscordVR/25.0.0 (Android 12; Quest 3)","browser_version":"25.0.0","os_version":"12","client_build_number":23791,"release_channel":"stable","slot":"vr","client_version":"23.7.91"},
+  "quest2":{"label":"Meta Quest 2","os":"android","browser":"Discord VR","device":"Oculus Quest 2","system_locale":"en-US","browser_user_agent":"DiscordVR/25.0.0 (Android 12; Quest 3)","browser_version":"25.0.0","os_version":"12","client_build_number":23791,"release_channel":"stable","slot":"vr","client_version":"23.7.91"},
+  "xbox":{"label":"Xbox","os":"Console","browser":"Discord Embedded","device":"Xbox Series X","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.2486.0 Safari/537.36 Edge/13.10586","browser_version":"","os_version":"Xbox","client_build_number":675174,"release_channel":"stable","slot":"embedded","client_version":"1.0.9266"},
+  "playstation":{"label":"PlayStation","os":"Console","browser":"Discord Embedded","device":"PlayStation 5","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)","browser_version":"","os_version":"PS5","client_build_number":4440,"release_channel":"stable","slot":"embedded","client_version":"0.0.8"},
+  "ps":{"label":"PlayStation","os":"Console","browser":"Discord Embedded","device":"PlayStation 5","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)","browser_version":"","os_version":"PS5","client_build_number":4440,"release_channel":"stable","slot":"embedded","client_version":"0.0.8"},
+  "console":{"label":"Console","os":"Console","browser":"Discord Embedded","device":"Xbox Series X","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.2486.0 Safari/537.36 Edge/13.10586","browser_version":"","os_version":"Xbox","client_build_number":675174,"release_channel":"stable","slot":"embedded","client_version":"1.0.9266"}
 
-/*
- * Platform slot Discord uses for presence icons (client_status):
- *   mobile  ← browser "Discord Android" / "Discord iOS"
- *   vr      ← browser "Discord VR" AND device "Discord VR"
- *   desktop ← browser "Discord Client"
- *   web     ← browser "Discord Web" / Chrome
- *   embedded← browser "Discord Embedded" (console)
- * device model names (Quest 3, Pixel) break the VR headset slot — keep them out of device.
- */
-var PRESETS = {
-  vr: {
-    label: "Discord VR",
-    os: "android",
-    browser: "Discord VR",
-    device: "Discord VR",
-    system_locale: "en-US",
-    browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-    browser_version: "25.0.0",
-    os_version: "12",
-    client_build_number: 250000,
-    release_channel: "stable",
-    slot: "vr"
-  },
-  quest: {
-    label: "Meta Quest",
-    os: "android",
-    browser: "Discord VR",
-    device: "Discord VR",
-    system_locale: "en-US",
-    browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-    browser_version: "25.0.0",
-    os_version: "12",
-    client_build_number: 250000,
-    release_channel: "stable",
-    slot: "vr"
-  },
-  quest3: {
-    label: "Meta Quest 3",
-    os: "android",
-    browser: "Discord VR",
-    device: "Discord VR",
-    system_locale: "en-US",
-    browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 3)",
-    browser_version: "25.0.0",
-    os_version: "12",
-    client_build_number: 250000,
-    release_channel: "stable",
-    slot: "vr"
-  },
-  quest2: {
-    label: "Meta Quest 2",
-    os: "android",
-    browser: "Discord VR",
-    device: "Discord VR",
-    system_locale: "en-US",
-    browser_user_agent: "DiscordVR/25.0.0 (Android 12; Quest 2)",
-    browser_version: "25.0.0",
-    os_version: "12",
-    client_build_number: 250000,
-    release_channel: "stable",
-    slot: "vr"
-  },
-  mobile: {
-    label: "Android",
-    os: "Android",
-    browser: "Discord Android",
-    device: "Discord Android",
-    system_locale: "en-US",
-    browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
-    browser_version: "349.9",
-    os_version: "14",
-    client_build_number: 349009,
-    release_channel: "stable",
-    slot: "mobile"
-  },
-  android: {
-    label: "Android",
-    os: "Android",
-    browser: "Discord Android",
-    device: "Discord Android",
-    system_locale: "en-US",
-    browser_user_agent: "Discord-Android/349.9;ROM:14;Device:Pixel 8",
-    browser_version: "349.9",
-    os_version: "14",
-    client_build_number: 349009,
-    release_channel: "stable",
-    slot: "mobile"
-  },
-  ios: {
-    label: "iOS",
-    os: "iOS",
-    browser: "Discord iOS",
-    device: "Discord iOS",
-    system_locale: "en-US",
-    browser_user_agent: "Discord/349.0 CFNetwork/1490 Darwin/23.6.0",
-    browser_version: "349.0",
-    os_version: "18.0",
-    client_build_number: 349000,
-    release_channel: "stable",
-    slot: "mobile"
-  },
-  desktop: {
-    label: "Windows Desktop",
-    os: "Windows",
-    browser: "Discord Client",
-    device: "",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-    browser_version: "1.0.9266",
-    os_version: "10.0.22631",
-    client_build_number: 630444,
-    release_channel: "stable",
-    slot: "desktop"
-  },
-  windows: {
-    label: "Windows Desktop",
-    os: "Windows",
-    browser: "Discord Client",
-    device: "",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-    browser_version: "1.0.9266",
-    os_version: "10.0.22631",
-    client_build_number: 630444,
-    release_channel: "stable",
-    slot: "desktop"
-  },
-  macos: {
-    label: "macOS Desktop",
-    os: "Mac OS X",
-    browser: "Discord Client",
-    device: "",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9266 Chrome/156.0.8078.80 Electron/42.9.0 Safari/537.36",
-    browser_version: "1.0.9266",
-    os_version: "14.5.0",
-    client_build_number: 630444,
-    release_channel: "stable",
-    slot: "desktop"
-  },
-  web: {
-    label: "Web",
-    os: "Windows",
-    browser: "Discord Web",
-    device: "",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
-    browser_version: "155.0.0.0",
-    os_version: "10",
-    client_build_number: 630444,
-    release_channel: "stable",
-    slot: "web"
-  },
-  console: {
-    label: "Console",
-    os: "Console",
-    browser: "Discord Embedded",
-    device: "Discord Embedded",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
-    browser_version: "",
-    os_version: "",
-    client_build_number: 1,
-    release_channel: "stable",
-    slot: "embedded"
-  },
-  xbox: {
-    label: "Xbox",
-    os: "Console",
-    browser: "Discord Embedded",
-    device: "Discord Embedded",
-    system_locale: "en-US",
-    browser_user_agent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2486.0 Safari/537.36 Edge/13.10586",
-    browser_version: "",
-    os_version: "",
-    client_build_number: 1,
-    release_channel: "stable",
-    slot: "embedded"
-  },
-  playstation: {
-    label: "PlayStation",
-    os: "Console",
-    browser: "Discord Embedded",
-    device: "Discord Embedded",
-    system_locale: "en-US",
-    browser_user_agent: "Mozilla/5.0 (PlayStation 5 3.11) AppleWebKit/605.1.15 (KHTML, like Gecko)",
-    browser_version: "",
-    os_version: "",
-    client_build_number: 1,
-    release_channel: "stable",
-    slot: "embedded"
-  }
 };
+var ORDER=["desktop", "windows", "macos", "linux", "web", "browser", "mobile", "android", "phone", "ios", "iphone", "ipad", "vr", "quest", "quest3", "quest2", "xbox", "playstation", "ps", "console"];
+var VALID={desktop:1,web:1,mobile:1,embedded:1,vr:1};
+var CAPABILITIES=16381;
+var STATS={identifies:0,reconnects:0,sessionFixes:0};
+var unpatches=[],graceUntil=0,pendingRespoof=false,bootDone=false,lastReconnectAt=0;
+var launchId=null,launchSig=null,hbSession=null,installId=null;
+var M={React:null,RN:null,Forms:null,GatewayStore:null,SuperProps:null,Http:null,ActionSheet:null,Dispatcher:null,WSClass:null,NativeWS:null,SessionsStore:null,PresenceStore:null,UserStore:null};
 
-var ORDER = [
-  "vr", "quest", "quest3", "quest2",
-  "mobile", "android", "ios",
-  "desktop", "windows", "macos", "web",
-  "console", "xbox", "playstation"
-];
+function keep(u){if(typeof u==="function")unpatches.push(u);}
+function uuid(){try{if(typeof crypto!=="undefined"&&crypto.randomUUID)return crypto.randomUUID();}catch(_e){}return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==="x"?r:(r&0x3|0x8)).toString(16);});}
+function ensureIds(){try{if(!storage.client_launch_id)storage.client_launch_id=uuid();if(!storage.launch_signature)storage.launch_signature=uuid();if(!storage.client_heartbeat_session_id)storage.client_heartbeat_session_id=uuid();if(!storage.installation_id)storage.installation_id=uuid();launchId=storage.client_launch_id;launchSig=storage.launch_signature;hbSession=storage.client_heartbeat_session_id;installId=storage.installation_id;}catch(_e){launchId=uuid();launchSig=uuid();hbSession=uuid();installId=uuid();}}
+function ensure(){try{if(typeof storage.profile!=="string"||!PRESETS[storage.profile])storage.profile="vr";if(typeof storage.buildNumber!=="number")storage.buildNumber=0;if(typeof storage.locale!=="string")storage.locale="en-US";if(typeof storage.timezone!=="string")storage.timezone="America/New_York";}catch(_e){}ensureIds();}
+function activePreset(){ensure();return PRESETS[storage.profile]||PRESETS.vr;}
+function activeSlot(){var s=activePreset().slot;return VALID[s]?s:"vr";}
 
-var STATS = { identifies: 0, nativeHits: 0, superCalls: 0, headers: 0, resumesBlocked: 0 };
-var unpatches = [];
-var forceFullIdentify = true;
-var M = {
-  React: null,
-  RN: null,
-  Forms: null,
-  GatewayStore: null,
-  SuperProps: null,
-  Http: null,
-  ActionSheet: null,
-  Dispatcher: null,
-  WSClass: null,
-  NativeWS: null
-};
-
-function keep(u) {
-  if (typeof u === "function") unpatches.push(u);
+function fullProps(preset){
+  var p={},k;for(k in preset)if(Object.prototype.hasOwnProperty.call(preset,k)&&k!=="label"&&k!=="slot")p[k]=preset[k];
+  p.system_locale=storage.locale||p.system_locale||"en-US";
+  p.referrer=p.referrer||"";p.referring_domain=p.referring_domain||"";
+  p.referrer_current="";p.referring_domain_current="";
+  p.client_event_source=null;p.has_client_mods=false;p.client_app_state="focused";
+  if(storage.buildNumber>0)p.client_build_number=Number(storage.buildNumber);
+  p.client_launch_id=launchId||uuid();p.launch_signature=launchSig||uuid();
+  p.client_heartbeat_session_id=hbSession||uuid();p.installation_id=installId||uuid();
+  p.$os=p.os;p.$browser=p.browser;p.$device=p.device||"";
+  return p;
 }
+function props(){return fullProps(activePreset());}
+function b64(o){var s=JSON.stringify(o);try{return btoa(unescape(encodeURIComponent(s)));}catch(_e){try{return btoa(s);}catch(_e2){return"";}}}
 
-function ensure() {
-  try {
-    if (typeof storage.profile !== "string" || !PRESETS[storage.profile])
-      storage.profile = "vr";
-    if (typeof storage.buildNumber !== "number") storage.buildNumber = 0;
-    if (typeof storage.locale !== "string") storage.locale = "en-US";
-  } catch (_e) {}
+function injectOp2(data){
+  if(!data||typeof data!=="object")return data;
+  if(data.op!==2&&data.op!=="2")return data;
+  try{
+    var pr=props(),d={},src=data.d||{},k;
+    for(k in src)if(Object.prototype.hasOwnProperty.call(src,k))d[k]=src[k];
+    d.properties=pr;d.client_properties=pr;
+    if(d.capabilities==null)d.capabilities=CAPABILITIES;
+    var out={};for(k in data)if(Object.prototype.hasOwnProperty.call(data,k))out[k]=data[k];
+    out.d=d;STATS.identifies++;
+    try{storage.lastIdentify=pr.browser+" / "+(pr.device||pr.os)+" build="+pr.client_build_number;}catch(_e){}
+    log("IDENTIFY #"+STATS.identifies,"browser="+pr.browser,"os="+pr.os,"device="+(pr.device||"-"),"build="+pr.client_build_number,"→"+activeSlot());
+    pendingRespoof=false;
+    setTimeout(applyLocalPlatform,200);setTimeout(applyLocalPlatform,900);
+    return out;
+  }catch(e){log("inject",String(e));return data;}
 }
-
-function props() {
-  ensure();
-  var p = PRESETS[storage.profile] || PRESETS.vr;
-  var build = storage.buildNumber > 0 ? Number(storage.buildNumber) : p.client_build_number;
-  var base = {
-    os: p.os,
-    browser: p.browser,
-    device: p.device || "",
-    system_locale: storage.locale || p.system_locale || "en-US",
-    browser_user_agent: p.browser_user_agent || "",
-    browser_version: p.browser_version || "",
-    os_version: p.os_version || "",
-    referrer: "",
-    referring_domain: "",
-    referrer_current: "",
-    referring_domain_current: "",
-    release_channel: p.release_channel || "stable",
-    client_build_number: build,
-    client_event_source: null,
-    client_app_state: "focused",
-    has_client_mods: false
-  };
-  /* legacy $ keys — still required by some gateway paths for platform slot */
-  base.$os = base.os;
-  base.$browser = base.browser;
-  base.$device = base.device;
-  return base;
-}
-
-function b64(obj) {
-  var s = JSON.stringify(obj);
-  try {
-    return btoa(unescape(encodeURIComponent(s)));
-  } catch (_e) {
-    try {
-      return btoa(s);
-    } catch (_e2) {
-      return "";
-    }
-  }
-}
-
-function injectOp2(data) {
-  if (!data || typeof data !== "object") return data;
-  if (data.op !== 2 && data.op !== "2") return data;
-  var pr = props();
-  var d = {};
-  var src = data.d || {};
-  var k;
-  for (k in src) if (Object.prototype.hasOwnProperty.call(src, k)) d[k] = src[k];
-  d.properties = pr;
-  d.client_properties = pr;
-  var out = {};
-  for (k in data) if (Object.prototype.hasOwnProperty.call(data, k)) out[k] = data[k];
-  out.d = d;
-  STATS.identifies++;
-  forceFullIdentify = false;
-  try {
-    storage.lastIdentify = pr.browser + "/" + pr.device + "/" + pr.os;
-  } catch (_e) {}
-  log("IDENTIFY #" + STATS.identifies, pr.browser, pr.device, pr.os);
-  return out;
-}
-
-/* Drop RESUME so Discord starts a new session with new platform properties */
-function blockResume(data) {
-  if (!data || typeof data !== "object") return data;
-  if (data.op !== 6 && data.op !== "6") return data;
-  if (!forceFullIdentify) return data;
-  STATS.resumesBlocked++;
-  log("blocked RESUME #" + STATS.resumesBlocked + " → full IDENTIFY next");
-  forceFullIdentify = true;
-  /* return null-ish by sending a heartbeat instead of resume — client will get invalid session and identify */
-  return { op: 1, d: null };
-}
-
-function injectStr(str) {
-  if (typeof str !== "string" || str.length < 8) return str;
-  if (str.indexOf('"op":6') !== -1 || str.indexOf('"op": 6') !== -1) {
-    try {
-      var r = JSON.parse(str);
-      var br = blockResume(r);
-      if (br !== r) return JSON.stringify(br);
-    } catch (_e) {}
-  }
-  if (str.indexOf('"op":2') === -1 && str.indexOf('"op": 2') === -1) return str;
-  try {
-    var parsed = JSON.parse(str);
-    var fixed = injectOp2(parsed);
-    if (fixed !== parsed) return JSON.stringify(fixed);
-  } catch (_e2) {}
+function injectStr(str){
+  if(typeof str!=="string"||str.length<12)return str;
+  if(str.indexOf('"op":2')===-1&&str.indexOf('"op": 2')===-1)return str;
+  if(str.indexOf('"token"')===-1)return str;
+  try{var p=JSON.parse(str);if(p&&(p.op===2||p.op==="2")&&p.d&&p.d.token){var f=injectOp2(p);if(f!==p)return JSON.stringify(f);}}catch(_e){}
   return str;
 }
-
-function injectLoose(a0, a1) {
-  if (a0 === 6 || a0 === "6") {
-    if (forceFullIdentify) {
-      STATS.resumesBlocked++;
-      log("blocked RESUME loose");
-      return [1, null];
-    }
-  }
-  if (a0 === 2 || a0 === "2") {
-    if (a1 && typeof a1 === "object") {
-      var pr = props();
-      a1.properties = pr;
-      a1.client_properties = pr;
-      STATS.identifies++;
-      forceFullIdentify = false;
-      log("IDENTIFY loose #" + STATS.identifies, pr.browser);
-      return [a0, a1];
-    }
-  }
-  if (a0 && typeof a0 === "object") {
-    if (a0.op === 6 || a0.op === "6") return [blockResume(a0), a1];
-    if (a0.op === 2 || a0.op === "2") return [injectOp2(a0), a1];
-    if (a0.properties || a0.client_properties) {
-      var pr2 = props();
-      a0.properties = pr2;
-      a0.client_properties = pr2;
-      STATS.identifies++;
-    }
-  }
-  if (typeof a0 === "string") return [injectStr(a0), a1];
-  return [a0, a1];
+function injectLoose(a0,a1){
+  try{
+    if(a0===2||a0==="2"){if(a1&&typeof a1==="object"){var pr=props();a1.properties=pr;a1.client_properties=pr;if(a1.capabilities==null)a1.capabilities=CAPABILITIES;STATS.identifies++;log("IDENTIFY loose #"+STATS.identifies,pr.browser);pendingRespoof=false;setTimeout(applyLocalPlatform,200);return [a0,a1];}}
+    if(a0&&typeof a0==="object"&&(a0.op===2||a0.op==="2"))return [injectOp2(a0),a1];
+    if(typeof a0==="string")return [injectStr(a0),a1];
+  }catch(_e){}
+  return [a0,a1];
 }
 
-function clearSessionIds() {
-  try {
-    var store = M.GatewayStore;
-    if (!store) return;
-    var keys = [
-      "sessionId",
-      "sessionID",
-      "_sessionId",
-      "getSessionId",
-      "resumeUrl",
-      "_resumeUrl"
-    ];
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
-      try {
-        if (typeof store[k] === "string") store[k] = null;
-        if (typeof store[k] === "function" && k.indexOf("get") === 0) {
-          /* leave getters */
-        }
-      } catch (_e) {}
-    }
-    try {
-      if (typeof store.setSessionId === "function") store.setSessionId(null);
-    } catch (_e2) {}
-    try {
-      if (store._state) {
-        store._state.sessionId = null;
-        store._state.resumeUrl = null;
-      }
-    } catch (_e3) {}
-  } catch (e) {
-    log("clearSession", String(e));
-  }
+function rewriteSession(session){
+  if(!session||typeof session!=="object")return session;
+  var slot=activeSlot(),p=activePreset();
+  var ci=session.clientInfo||session.client_info||{};
+  var next={},k;for(k in ci)if(Object.prototype.hasOwnProperty.call(ci,k))next[k]=ci[k];
+  next.client=slot;next.os=String(p.os||"").toLowerCase();
+  try{session.clientInfo=next;session.client_info=next;}catch(_e){return session;}
+  STATS.sessionFixes++;return session;
+}
+function rewriteSessionsMap(sessions){
+  if(!sessions)return sessions;
+  try{
+    if(Array.isArray(sessions)){for(var i=0;i<sessions.length;i++)rewriteSession(sessions[i]);return sessions;}
+    if(typeof sessions==="object"){var keys=Object.keys(sessions);for(var j=0;j<keys.length;j++)rewriteSession(sessions[keys[j]]);return sessions;}
+  }catch(e){log("rewriteSessions",String(e));}
+  return sessions;
+}
+function applyLocalPlatform(){
+  try{
+    var slot=activeSlot();
+    if(M.SessionsStore&&typeof M.SessionsStore.getSessions==="function")try{rewriteSessionsMap(M.SessionsStore.getSessions());}catch(_e){}
+    try{var st=M.SessionsStore&&M.SessionsStore.getState&&M.SessionsStore.getState();if(st&&st.sessions)rewriteSessionsMap(st.sessions);}catch(_e2){}
+    var me=null;try{if(M.UserStore&&M.UserStore.getCurrentUser){var u=M.UserStore.getCurrentUser();if(u)me=u.id;}}catch(_e3){}
+    if(M.PresenceStore&&me){try{var status=(typeof M.PresenceStore.getStatus==="function"&&M.PresenceStore.getStatus(me))||"online";var state=M.PresenceStore.getState&&M.PresenceStore.getState();if(state&&state.clientStatuses){var cur=state.clientStatuses[me]||{},next={},ck;for(ck in cur)if(Object.prototype.hasOwnProperty.call(cur,ck))next[ck]=cur[ck];next[slot]=status;state.clientStatuses[me]=next;}}catch(_e4){}}
+    try{if(M.Dispatcher&&typeof M.Dispatcher.dispatch==="function")M.Dispatcher.dispatch({type:"PRESENCE_UPDATES",updates:[]});}catch(_e5){}
+  }catch(e){log("applyLocalPlatform",String(e));}
 }
 
-function forceReconnect() {
-  forceFullIdentify = true;
-  clearSessionIds();
-  try {
-    var store = M.GatewayStore;
-    if (store && typeof store.disconnect === "function") {
-      try {
-        store.disconnect(true);
-      } catch (_e) {
-        store.disconnect();
-      }
-      setTimeout(function () {
-        try {
-          clearSessionIds();
-          if (typeof store.connect === "function") store.connect();
-        } catch (_e2) {}
-      }, 250);
-      toast("Full reconnect (no resume)");
-      return true;
+function stamp(){var pr=props();try{var mod=M.SuperProps;if(mod){try{if("superProperties" in mod)mod.superProperties=pr;}catch(_e){}try{if("_superProperties" in mod)mod._superProperties=pr;}catch(_e2){}try{if("clientProperties" in mod)mod.clientProperties=pr;}catch(_e3){}}}catch(_e4){}try{storage._forced_props=pr;}catch(_e5){}}
+function wipe(){try{var store=M.GatewayStore;if(!store)return;try{if(typeof store.setSessionId==="function")store.setSessionId(null);}catch(_e){}["sessionId","sessionID","_sessionId","session_id","_session_id","seq","sequence","_sequence","resumeUrl","_resumeUrl","resume_gateway_url","_resume_gateway_url"].forEach(function(k){try{if(k in store)store[k]=null;}catch(_e2){}});var sock=null;try{if(typeof store.getSocket==="function")sock=store.getSocket();}catch(_e3){}if(sock){["sessionId","sessionID","_sessionId","session_id","seq","sequence","_sequence","resumeUrl","_resumeUrl"].forEach(function(k){try{if(k in sock)sock[k]=null;}catch(_e4){}});try{if(sock._state){sock._state.sessionId=null;sock._state.seq=0;}}catch(_e5){}}}catch(_e6){}}
+
+function forceReconnect(reason){
+  var now=Date.now();
+  if(now-lastReconnectAt<4000){log("reconnect rate-limit");return false;}
+  lastReconnectAt=now;STATS.reconnects++;stamp();wipe();stamp();graceUntil=now+8000;pendingRespoof=true;
+  try{
+    var store=M.GatewayStore,sock=null;
+    try{if(store&&typeof store.getSocket==="function")sock=store.getSocket();}catch(_e){}
+    if(sock){
+      var closed=false;
+      try{var ws=sock.webSocket||sock._ws||sock.ws;if(ws&&typeof ws.close==="function"){var rs=ws.readyState;if(rs!==2&&rs!==3){try{ws.close(4000,"spoof");closed=true;log("closed 4000",reason||"");}catch(_e1){try{ws.close(1000);closed=true;}catch(_e2){}}}}}catch(_e3){}
+      if(!closed){try{if(typeof sock.close==="function"){try{sock.close(4000);}catch(_e4){sock.close();}closed=true;}}catch(_e5){}}
+      if(closed){setTimeout(function(){wipe();stamp();rearmAfterConnect();},80);toast("Reconnecting → "+activeSlot());return true;}
+      /* PlatformSpoof: close then connect if still stuck */
+      try{if(typeof sock.connect==="function"){setTimeout(function(){try{wipe();stamp();sock.connect();rearmAfterConnect();}catch(_eC){}},500);toast("Reconnect connect()");return true;}}catch(_eD){}
     }
-    if (store && typeof store.getSocket === "function") {
-      var sock = store.getSocket();
-      if (sock) {
-        try {
-          if (typeof sock.close === "function") sock.close(1000, "spoofer");
-        } catch (_e3) {}
-        toast("Socket closed — full identify next");
-        return true;
-      }
-    }
-    toast("Force-stop Endcord once");
-    return false;
-  } catch (e) {
-    toast("Force-stop Endcord once");
-    return false;
-  }
+    if(store&&typeof store.disconnect==="function"){try{store.disconnect();}catch(_e6){}setTimeout(function(){try{wipe();stamp();if(typeof store.connect==="function")store.connect();rearmAfterConnect();}catch(_e7){}},400);toast("Reconnecting…");return true;}
+    toast("Force-stop Endcord once");return false;
+  }catch(e){toast("Force-stop Endcord once");return false;}
+}
+function statusLine(){var p=activePreset();return p.label+" → "+p.slot+" · build "+(p.client_build_number||"?")+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;}
+function setProfile(key){if(!PRESETS[key])return;try{storage.profile=key;}catch(_e){}stamp();toast("Spoofer → "+PRESETS[key].label+" ["+PRESETS[key].slot+"]");applyLocalPlatform();setTimeout(function(){forceReconnect("profile");},150);}
+
+function restHeaders(base){
+  var pr=props(),h={},k,old=base||{};
+  for(k in old)if(Object.prototype.hasOwnProperty.call(old,k))h[k]=old[k];
+  h["User-Agent"]=pr.browser_user_agent||h["User-Agent"]||"";
+  h["Accept"]=h["Accept"]||"*/*";
+  h["Accept-Language"]=(pr.system_locale||"en-US")+",en;q=0.9";
+  h["Origin"]=h["Origin"]||"https://discord.com";
+  h["Referer"]=h["Referer"]||"https://discord.com/channels/@me";
+  h["X-Discord-Locale"]=pr.system_locale||"en-US";
+  h["X-Discord-Timezone"]=storage.timezone||"America/New_York";
+  h["X-Super-Properties"]=b64(pr);
+  h["X-Debug-Options"]="bugReporterEnabled";
+  h["X-Installation-Id"]=pr.installation_id||installId||"";
+  h["X-RateLimit-Precision"]="millisecond";
+  try{h["X-Context-Properties"]=b64({});}catch(_e){}
+  return h;
 }
 
-function setProfile(key) {
-  if (!PRESETS[key]) return;
-  try {
-    storage.profile = key;
-  } catch (_e) {}
-  forceFullIdentify = true;
-  toast("Spoofer → " + PRESETS[key].label);
-  /* immediate full reconnect — no long delay */
-  setTimeout(forceReconnect, 80);
+function resolveModules(){
+  try{M.React=(metro.common&&metro.common.React)||fbp("useState","useEffect","createElement");}catch(_e){}
+  try{M.RN=(ui.components&&ui.components.General)||(metro.common&&metro.common.ReactNative)||fbp("View","Text","ScrollView");}catch(_e2){}
+  try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow")||fbp("FormRow","FormSwitch");}catch(_e3){}
+  try{M.GatewayStore=fbs("GatewayConnectionStore")||fbp("getSocket","isConnected")||fbp("getSocket","disconnect")||fbp("getSocket","connect","disconnect");}catch(_e4){}
+  try{M.SuperProps=fbp("getSuperProperties","getSuperPropertiesBase64")||fbp("getSuperProperties")||fbp("getClientProperties");}catch(_e5){}
+  try{M.Http=fbp("get","post","put","patch","del")||fbp("get","post","put");}catch(_e6){}
+  try{M.ActionSheet=fbp("showSimpleActionSheet");}catch(_e7){}
+  try{M.Dispatcher=(metro.common&&metro.common.FluxDispatcher)||(vendetta.metro&&vendetta.metro.common&&vendetta.metro.common.FluxDispatcher)||fbp("dispatch","subscribe")||fbp("dirtyDispatch")||fbp("subscribe","unsubscribe","dispatch");}catch(_e8){}
+  try{M.WSClass=fbp("OPEN","CLOSING","CONNECTING")||fbp("OPEN","CLOSED","CONNECTING");}catch(_e9){}
+  try{var NM=null;if(M.RN&&M.RN.NativeModules)NM=M.RN.NativeModules;if(!NM){var rn=fbp("NativeModules","Platform");if(rn)NM=rn.NativeModules;}if(NM)M.NativeWS=NM.WebSocketModule||NM.NativeWebSocketModule||NM.WebsocketModule||null;}catch(_e10){}
+  try{M.SessionsStore=fbs("SessionsStore")||fbp("getSessions")||fbp("getSessionId","getSessions");}catch(_e11){}
+  try{M.PresenceStore=fbs("PresenceStore")||fbp("getStatus","getClientStatus")||fbp("getClientStatus","isMobileOnline");}catch(_e12){}
+  try{M.UserStore=fbs("UserStore")||fbp("getCurrentUser","getUser");}catch(_e13){}
+  log("mods GW="+!!M.GatewayStore+" NWS="+!!M.NativeWS+" Sess="+!!M.SessionsStore+" Super="+!!M.SuperProps+" Http="+!!M.Http);
 }
 
-function resolveModules() {
-  try {
-    M.React =
-      (metro.common && metro.common.React) ||
-      fbp("useState", "useEffect", "createElement");
-  } catch (_e) {}
-  try {
-    M.RN =
-      (ui.components && ui.components.General) ||
-      (metro.common && metro.common.ReactNative) ||
-      fbp("View", "Text", "ScrollView");
-  } catch (_e2) {}
-  try {
-    M.Forms =
-      (ui.components && ui.components.Forms) ||
-      fbp("FormSection", "FormRow") ||
-      fbp("FormRow", "FormSwitch");
-  } catch (_e3) {}
-  try {
-    M.GatewayStore =
-      fbs("GatewayConnectionStore") ||
-      fbp("getSocket", "isConnected") ||
-      fbp("getSocket", "disconnect");
-  } catch (_e4) {}
-  try {
-    M.SuperProps =
-      fbp("getSuperProperties", "getSuperPropertiesBase64") ||
-      fbp("getSuperProperties") ||
-      fbp("getClientProperties");
-  } catch (_e5) {}
-  try {
-    M.Http = fbp("get", "post", "put", "patch", "del") || fbp("get", "post", "put");
-  } catch (_e6) {}
-  try {
-    M.ActionSheet = fbp("showSimpleActionSheet");
-  } catch (_e7) {}
-  try {
-    M.Dispatcher =
-      (metro.common && metro.common.FluxDispatcher) ||
-      fbp("dispatch", "subscribe") ||
-      fbp("dirtyDispatch");
-  } catch (_e8) {}
-  try {
-    M.WSClass =
-      fbp("OPEN", "CLOSING", "CONNECTING") ||
-      fbp("OPEN", "CLOSED", "CONNECTING");
-  } catch (_e9) {}
-  try {
-    var NM = null;
-    if (M.RN && M.RN.NativeModules) NM = M.RN.NativeModules;
-    if (!NM) {
-      var rn = fbp("NativeModules", "Platform");
-      if (rn) NM = rn.NativeModules;
-    }
-    if (NM) {
-      M.NativeWS =
-        NM.WebSocketModule ||
-        NM.NativeWebSocketModule ||
-        NM.WebsocketModule ||
-        null;
-    }
-  } catch (_e10) {}
-  log(
-    "mods R=" +
-      !!M.React +
-      " RN=" +
-      !!M.RN +
-      " F=" +
-      !!M.Forms +
-      " GW=" +
-      !!M.GatewayStore +
-      " NWS=" +
-      !!M.NativeWS
-  );
-}
-
-function patchNative() {
-  if (!M.NativeWS || typeof M.NativeWS.send !== "function") return false;
-  var orig = M.NativeWS.send.bind(M.NativeWS);
-  M.NativeWS.send = function (id, data) {
-    try {
-      if (typeof data === "string") {
-        var next = injectStr(data);
-        if (next !== data) STATS.nativeHits++;
-        data = next;
-      }
-    } catch (_e) {}
-    return orig(id, data);
+function safeWrapSend(orig,kind){
+  return function(){
+    var args=arguments;
+    try{
+      if(kind==="native"){if(args.length>=2&&typeof args[1]==="string")return orig.call(this,args[0],injectStr(args[1]));}
+      else if(kind==="ws"){if(args.length>=1){if(typeof args[0]==="string")return orig.call(this,injectStr(args[0]));if(args[0]&&typeof args[0]==="object"&&(args[0].op===2||args[0].op==="2"))return orig.call(this,injectOp2(args[0]));}}
+      else if(kind==="sock"){var pair=injectLoose(args[0],args[1]);if(args.length>=2||pair[1]!==undefined)return orig.call(this,pair[0],pair[1]);return orig.call(this,pair[0]);}
+    }catch(e){log("wrap "+kind,String(e));}
+    return orig.apply(this,args);
   };
-  keep(function () {
-    try {
-      M.NativeWS.send = orig;
-    } catch (_e) {}
-  });
-  log("NativeWS.send");
-  return true;
 }
-
-function patchWSProto(WS) {
-  if (!WS || !WS.prototype || typeof WS.prototype.send !== "function") return false;
-  var orig = WS.prototype.send;
-  WS.prototype.send = function (data) {
-    try {
-      if (typeof data === "string") data = injectStr(data);
-      else if (data && typeof data === "object") {
-        if (data.op === 6 || data.op === "6") data = blockResume(data);
-        else if (data.op === 2 || data.op === "2") data = injectOp2(data);
-      }
-    } catch (_e) {}
-    return orig.apply(this, arguments);
-  };
-  keep(function () {
-    WS.prototype.send = orig;
-  });
-  return true;
+function ensureSocketPatch(sock){
+  if(!sock||typeof sock.send!=="function")return false;
+  if(sock.__spoofer)return true;
+  try{sock.send=safeWrapSend(sock.send.bind(sock),"sock");sock.__spoofer=true;log("socket patched");return true;}catch(e){log("socket patch fail",String(e));return false;}
 }
-
-function patchGateway() {
-  var store = M.GatewayStore;
-  if (!store) return false;
-  if (typeof store.getSocket === "function") {
-    var orig = store.getSocket.bind(store);
-    store.getSocket = function () {
-      var sock = orig.apply(this, arguments);
-      try {
-        if (sock && typeof sock.send === "function" && !sock.__spoofer) {
-          var os = sock.send.bind(sock);
-          sock.send = function (a, b) {
-            try {
-              var pair = injectLoose(a, b);
-              a = pair[0];
-              b = pair[1];
-            } catch (_e) {}
-            if (b !== undefined) return os(a, b);
-            return os(a);
-          };
-          sock.__spoofer = true;
-        }
-      } catch (_e2) {}
-      return sock;
-    };
-    keep(function () {
-      store.getSocket = orig;
-    });
-  }
-  ["send", "sendIdentify", "identify"].forEach(function (fn) {
-    if (typeof store[fn] !== "function") return;
-    try {
-      var u = patcher.before(fn, store, function (args) {
-        try {
-          if (!args) return;
-          var pair = injectLoose(args[0], args[1]);
-          args[0] = pair[0];
-          if (pair[1] !== undefined) args[1] = pair[1];
-        } catch (_e) {}
-      });
-      if (u) keep(u);
-    } catch (_e2) {}
-  });
-  log("GatewayStore");
-  return true;
-}
-
-function patchSuper() {
-  var mod = M.SuperProps;
-  if (!mod) return;
-  if (typeof mod.getSuperProperties === "function") {
-    var o1 = mod.getSuperProperties;
-    mod.getSuperProperties = function () {
-      STATS.superCalls++;
-      return props();
-    };
-    keep(function () {
-      mod.getSuperProperties = o1;
-    });
-  }
-  if (typeof mod.getSuperPropertiesBase64 === "function") {
-    var o2 = mod.getSuperPropertiesBase64;
-    mod.getSuperPropertiesBase64 = function () {
-      STATS.superCalls++;
-      return b64(props());
-    };
-    keep(function () {
-      mod.getSuperPropertiesBase64 = o2;
-    });
-  }
-  if (typeof mod.getClientProperties === "function") {
-    var o3 = mod.getClientProperties;
-    mod.getClientProperties = function () {
-      STATS.superCalls++;
-      return props();
-    };
-    keep(function () {
-      mod.getClientProperties = o3;
-    });
-  }
-  log("SuperProps");
-}
-
-function patchHttp() {
-  var Http = M.Http;
-  if (!Http) return;
-  ["get", "post", "put", "patch", "del", "delete"].forEach(function (m) {
-    if (typeof Http[m] !== "function") return;
-    try {
-      var u = patcher.before(m, Http, function (args) {
-        try {
-          if (!args || !args.length) return;
-          var pr = props();
-          var optIdx = typeof args[0] === "string" ? 1 : 0;
-          if (!args[optIdx] || typeof args[optIdx] !== "object") {
-            if (optIdx === 1) args[1] = { headers: {} };
-            else return;
-          }
-          var h = {};
-          var old = args[optIdx].headers || {};
-          var k;
-          for (k in old) if (Object.prototype.hasOwnProperty.call(old, k)) h[k] = old[k];
-          h["X-Super-Properties"] = b64(pr);
-          if (pr.browser_user_agent) h["User-Agent"] = pr.browser_user_agent;
-          h["X-Discord-Locale"] = pr.system_locale || "en-US";
-          args[optIdx].headers = h;
-          STATS.headers++;
-        } catch (_e) {}
-      });
-      if (u) keep(u);
-    } catch (_e2) {}
-  });
-  log("Http");
-}
-
-function patchJson() {
-  var orig = JSON.stringify;
-  JSON.stringify = function (value) {
-    try {
-      if (value && typeof value === "object") {
-        if (value.op === 6 || value.op === "6") value = blockResume(value);
-        else if (value.op === 2 || value.op === "2") value = injectOp2(value);
-      }
-    } catch (_e) {}
-    return orig.apply(this, arguments);
-  };
-  keep(function () {
-    JSON.stringify = orig;
-  });
-  log("JSON.stringify");
-}
-
-function patchSessions() {
-  var Dispatcher = M.Dispatcher;
-  if (!Dispatcher || typeof Dispatcher.subscribe !== "function") return;
-  try {
-    var unsub = Dispatcher.subscribe("SESSIONS_REPLACE", function (action) {
-      try {
-        var sessions = (action && (action.sessions || action.sessionData)) || [];
-        if (!Array.isArray(sessions)) sessions = [];
-        var bits = [];
-        for (var i = 0; i < sessions.length; i++) {
-          var s = sessions[i] || {};
-          var ci = s.client_info || s.clientInfo || {};
-          bits.push(
-            String(ci.client || ci.browser || "?") + "/" + String(ci.os || "")
-          );
-        }
-        if (bits.length) toast("Sessions: " + bits.slice(0, 3).join(" · "));
-        log("SESSIONS", bits.join(", "));
-      } catch (_e) {}
-    });
-    if (typeof unsub === "function") keep(unsub);
-  } catch (_e2) {}
-}
-
-function openPicker() {
-  ensure();
-  var options = [];
-  for (var i = 0; i < ORDER.length; i++) {
-    (function (key) {
-      var pr = PRESETS[key];
-      if (!pr) return;
-      options.push({
-        label:
-          (storage.profile === key ? "✓ " : "") +
-          pr.label +
-          " [" +
-          pr.slot +
-          "]",
-        onPress: function () {
-          setProfile(key);
-        }
-      });
-    })(ORDER[i]);
-  }
-  try {
-    if (M.ActionSheet && M.ActionSheet.showSimpleActionSheet) {
-      M.ActionSheet.showSimpleActionSheet({
-        header: { title: "Spoofer — " + (storage.profile || "vr") },
-        options: options
-      });
-      return true;
-    }
-  } catch (e) {
-    log("sheet", String(e));
-  }
-  toast(
-    "Active: " +
-      ((PRESETS[storage.profile] && PRESETS[storage.profile].label) ||
-        storage.profile)
-  );
-  return false;
-}
-
-function onLoad() {
-  try {
-    ensure();
-    forceFullIdentify = true;
+function rearmAfterConnect(){
+  try{
     resolveModules();
-    var n = patchNative();
-    var m = patchWSProto(M.WSClass);
-    var g = false;
-    try {
-      if (typeof WebSocket !== "undefined") g = patchWSProto(WebSocket);
-    } catch (_e) {}
-    patchGateway();
-    patchSuper();
-    patchHttp();
-    patchJson();
-    patchSessions();
-    var p = PRESETS[storage.profile] || PRESETS.vr;
-    log("3.2.0 onLoad", p.label, p.slot, "native=" + n, "metro=" + m, "global=" + g);
-    toast("Spoofer 3.2.0 · " + p.label + " [" + p.slot + "]");
-    setTimeout(openPicker, 500);
-    setTimeout(forceReconnect, 900);
-    setTimeout(function () {
-      if (STATS.identifies === 0)
-        toast("No IDENTIFY — force-stop Endcord once");
-      else
-        toast(
-          "IDENTIFY x" +
-            STATS.identifies +
-            " · " +
-            (storage.lastIdentify || "")
-        );
-    }, 4000);
-  } catch (e) {
-    log("onLoad error", String(e && e.message ? e.message : e));
-    try {
-      toast("Spoofer 3.2.0 loaded (partial)");
-    } catch (_e) {}
+    var store=M.GatewayStore;
+    if(store&&typeof store.getSocket==="function")ensureSocketPatch(store.getSocket());
+    applyLocalPlatform();
+  }catch(e){log("rearm",String(e));}
+}
+function patchNative(){
+  if(!M.NativeWS||typeof M.NativeWS.send!=="function")return false;
+  if(M.NativeWS.__spoofer)return true;
+  var o=M.NativeWS.send.bind(M.NativeWS);
+  M.NativeWS.send=function(){
+    var args=arguments;
+    try{
+      /* RN: send(socketId, data) or send(data) */
+      if(args.length>=2&&typeof args[1]==="string")return o(args[0],injectStr(args[1]));
+      if(args.length>=1&&typeof args[0]==="string")return o(injectStr(args[0]));
+      /* leave binary alone */
+    }catch(e){log("native send",String(e));}
+    return o.apply(M.NativeWS,args);
+  };
+  M.NativeWS.__spoofer=true;
+  keep(function(){try{M.NativeWS.send=o;delete M.NativeWS.__spoofer;}catch(_e){}});
+  return true;
+}
+function patchWSProto(WS){if(!WS||!WS.prototype||typeof WS.prototype.send!=="function")return false;var o=WS.prototype.send;WS.prototype.send=safeWrapSend(o,"ws");keep(function(){WS.prototype.send=o;});return true;}
+function patchGateway(){
+  var store=M.GatewayStore;if(!store)return false;
+  if(typeof store.getSocket==="function"){var orig=store.getSocket.bind(store);store.getSocket=function(){var sock=orig.apply(this,arguments);try{ensureSocketPatch(sock);}catch(_e){}return sock;};keep(function(){store.getSocket=orig;});}
+  ["send","sendIdentify","identify"].forEach(function(fn){if(typeof store[fn]!=="function")return;try{var u=patcher.before(fn,store,function(args){try{if(!args)return;var pair=injectLoose(args[0],args[1]);args[0]=pair[0];if(pair[1]!==undefined)args[1]=pair[1];}catch(_e){}});if(u)keep(u);}catch(_e2){}});
+  return true;
+}
+function patchSuper(){
+  var mod=M.SuperProps;if(!mod)return;
+  if(typeof mod.getSuperProperties==="function"){var o1=mod.getSuperProperties;mod.getSuperProperties=function(){return props();};keep(function(){mod.getSuperProperties=o1;});}
+  if(typeof mod.getSuperPropertiesBase64==="function"){var o2=mod.getSuperPropertiesBase64;mod.getSuperPropertiesBase64=function(){return b64(props());};keep(function(){mod.getSuperPropertiesBase64=o2;});}
+  if(typeof mod.getClientProperties==="function"){var o3=mod.getClientProperties;mod.getClientProperties=function(){return props();};keep(function(){mod.getClientProperties=o3;});}
+}
+function patchHttp(){
+  var Http=M.Http;if(!Http)return;
+  ["get","post","put","patch","del","delete"].forEach(function(m){
+    if(typeof Http[m]!=="function")return;
+    try{var u=patcher.before(m,Http,function(args){try{if(!args||!args.length)return;var optIdx=typeof args[0]==="string"?1:0;if(!args[optIdx]||typeof args[optIdx]!=="object"){if(optIdx===1)args[1]={headers:{}};else return;}args[optIdx].headers=restHeaders(args[optIdx].headers||{});}catch(_e){}});if(u)keep(u);}catch(_e2){}
+  });
+}
+function patchJson(){var orig=JSON.stringify;JSON.stringify=function(value){try{if(value&&typeof value==="object"&&(value.op===2||value.op==="2")&&value.d&&typeof value.d==="object"&&value.d.token)value=injectOp2(value);}catch(_e){}return orig.apply(this,arguments);};keep(function(){JSON.stringify=orig;});}
+function patchSessionsStore(){
+  var store=M.SessionsStore;if(!store)return;
+  if(typeof store.getSessions==="function"){var orig=store.getSessions.bind(store);store.getSessions=function(){var s=orig.apply(this,arguments);try{return rewriteSessionsMap(s);}catch(_e){return s;}};keep(function(){store.getSessions=orig;});}
+  if(typeof store.getSession==="function"){var origS=store.getSession.bind(store);store.getSession=function(){var s=origS.apply(this,arguments);try{return rewriteSession(s);}catch(_e){return s;}};keep(function(){store.getSession=origS;});}
+}
+function patchPresenceStore(){
+  var store=M.PresenceStore;if(!store)return;
+  if(typeof store.getClientStatus==="function"){
+    var orig=store.getClientStatus.bind(store);
+    store.getClientStatus=function(userId){
+      var st=orig(userId);
+      try{var me=M.UserStore&&M.UserStore.getCurrentUser&&M.UserStore.getCurrentUser();if(me&&String(userId)===String(me.id)){var slot=activeSlot();var status=(typeof store.getStatus==="function"&&store.getStatus(userId))||"online";var next={};if(st&&typeof st==="object"){var k;for(k in st)if(Object.prototype.hasOwnProperty.call(st,k))next[k]=st[k];}next[slot]=status;return next;}}catch(_e){}
+      return st;
+    };
+    keep(function(){store.getClientStatus=orig;});
   }
 }
-
-function onUnload() {
-  for (var i = 0; i < unpatches.length; i++) {
-    try {
-      unpatches[i]();
-    } catch (_e) {}
-  }
-  unpatches.length = 0;
-  log(
-    "onUnload id=" +
-      STATS.identifies +
-      " native=" +
-      STATS.nativeHits +
-      " resumeBlocked=" +
-      STATS.resumesBlocked
-  );
+function patchDispatcher(){
+  var D=M.Dispatcher;if(!D||typeof D.subscribe!=="function")return;
+  function onS(){setTimeout(applyLocalPlatform,50);}
+  try{var u1=D.subscribe("SESSIONS_REPLACE",onS);if(typeof u1==="function")keep(u1);}catch(_e){}
+  try{var u2=D.subscribe("CONNECTION_OPEN",function(){setTimeout(rearmAfterConnect,50);setTimeout(applyLocalPlatform,200);});if(typeof u2==="function")keep(u2);}catch(_e2){}
+  try{var u3=D.subscribe("CONNECTION_RESUMED",function(){
+    /* RESUME skips properties — only force IDENTIFY if still pending and past grace */
+    if(!pendingRespoof){setTimeout(applyLocalPlatform,100);return;}
+    if(Date.now()<graceUntil)return;
+    log("resumed while pendingRespoof — force IDENTIFY once");
+    pendingRespoof=false;
+    setTimeout(function(){forceReconnect("resume");},500);
+  });if(typeof u3==="function")keep(u3);}catch(_e3){}
+  try{var u4=D.subscribe("SESSIONS_REPLACE",function(action){try{
+    var sessions=[];
+    if(action){
+      if(Array.isArray(action))sessions=action;
+      else if(Array.isArray(action.sessions))sessions=action.sessions;
+      else if(Array.isArray(action.d))sessions=action.d;
+      else if(action.d&&Array.isArray(action.d.sessions))sessions=action.d.sessions;
+      else if(action.sessionData)sessions=Array.isArray(action.sessionData)?action.sessionData:Object.values(action.sessionData||{});
+      else if(action.user_sessions)sessions=Array.isArray(action.user_sessions)?action.user_sessions:Object.values(action.user_sessions||{});
+      else if(action.d&&typeof action.d==="object"&&!Array.isArray(action.d))sessions=Object.values(action.d);
+    }
+    rewriteSessionsMap(sessions);
+    try{if(M.SessionsStore&&M.SessionsStore.getSessions)rewriteSessionsMap(M.SessionsStore.getSessions());}catch(_eG){}
+    var bits=[];for(var i=0;i<sessions.length;i++){var s=sessions[i]||{},ci=s.clientInfo||s.client_info||{};bits.push(String(ci.client||"?")+"/"+String(ci.os||"?"));}
+    if(bits.length)toast("Sessions: "+bits.slice(0,5).join(" · "));
+    else setTimeout(applyLocalPlatform,100);
+  }catch(_e4){}});if(typeof u4==="function")keep(u4);}catch(_e5){}
 }
 
-function Settings() {
-  if (!M.React) {
-    try {
-      M.React =
-        (metro.common && metro.common.React) ||
-        fbp("useState", "useEffect", "createElement");
-    } catch (_e) {}
-  }
-  if (!M.RN) {
-    try {
-      M.RN =
-        (ui.components && ui.components.General) ||
-        (metro.common && metro.common.ReactNative) ||
-        fbp("View", "Text", "ScrollView");
-    } catch (_e2) {}
-  }
-  if (!M.Forms) {
-    try {
-      M.Forms =
-        (ui.components && ui.components.Forms) ||
-        fbp("FormSection", "FormRow");
-    } catch (_e3) {}
-  }
-  if (!M.ActionSheet) {
-    try {
-      M.ActionSheet = fbp("showSimpleActionSheet");
-    } catch (_e4) {}
-  }
-
-  try {
-    if (vendetta.storage && vendetta.storage.useProxy)
-      vendetta.storage.useProxy(storage);
-  } catch (_e) {}
-
+function openPicker(){
   ensure();
-  var React = M.React;
-  var RN = M.RN;
-  var Forms = M.Forms;
-  var cur = storage.profile || "vr";
-  var label = (PRESETS[cur] && PRESETS[cur].label) || cur;
-  var slot = (PRESETS[cur] && PRESETS[cur].slot) || "?";
-  var h =
-    "Spoofer 3.2.0 · " +
-    label +
-    " [" +
-    slot +
-    "] · ID " +
-    STATS.identifies +
-    " · blockResume " +
-    STATS.resumesBlocked;
+  var options=[];
+  for(var i=0;i<ORDER.length;i++){(function(key){var pr=PRESETS[key];if(!pr)return;options.push({label:(storage.profile===key?"✓ ":"")+pr.label+" → "+pr.slot,onPress:function(){setProfile(key);}});})(ORDER[i]);}
+  try{if(M.ActionSheet&&M.ActionSheet.showSimpleActionSheet){M.ActionSheet.showSimpleActionSheet({header:{title:"Spoofer — "+(storage.profile||"vr")},options:options});return true;}}catch(e){log("sheet",String(e));}
+  toast("Active: "+activePreset().label+" ["+activeSlot()+"] · open settings list");return false;
+}
 
-  if (React && React.createElement) {
-    if (Forms && Forms.FormRow) {
-      try {
-        var kids = [];
-        kids.push(
-          React.createElement(Forms.FormRow, {
-            label: "Spoofer 3.2.0",
-            subLabel: h
-          })
-        );
-        if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
-        kids.push(
-          React.createElement(Forms.FormRow, {
-            label: "Pick device",
-            subLabel: "Full IDENTIFY (no resume)",
-            onPress: openPicker
-          })
-        );
-        kids.push(
-          React.createElement(Forms.FormRow, {
-            label: "Force full reconnect",
-            subLabel: "Clear session → IDENTIFY with current profile",
-            onPress: forceReconnect
-          })
-        );
-        if (Forms.FormDivider) kids.push(React.createElement(Forms.FormDivider, null));
-        for (var i = 0; i < ORDER.length; i++) {
-          (function (key) {
-            var pr = PRESETS[key];
-            if (!pr) return;
-            kids.push(
-              React.createElement(Forms.FormRow, {
-                label: pr.label + (cur === key ? "  ✓" : ""),
-                subLabel:
-                  key +
-                  " · slot " +
-                  pr.slot +
-                  " · " +
-                  pr.browser +
-                  " / " +
-                  pr.device,
-                onPress: function () {
-                  setProfile(key);
-                }
-              })
-            );
-          })(ORDER[i]);
-        }
-        if (Forms.FormSection)
-          return React.createElement(
-            Forms.FormSection,
-            { title: "Device spoof" },
-            kids
-          );
-        return React.createElement(React.Fragment || "div", null, kids);
-      } catch (e) {
-        log("Forms err", String(e));
-      }
+function onLoad(){
+  try{
+    ensure();resolveModules();
+    patchNative();patchWSProto(M.WSClass);
+    try{if(typeof WebSocket!=="undefined")patchWSProto(WebSocket);}catch(_e){}
+    patchGateway();patchSuper();patchHttp();patchJson();
+    patchSessionsStore();patchPresenceStore();patchDispatcher();
+    try{var _s=M.GatewayStore&&M.GatewayStore.getSocket&&M.GatewayStore.getSocket();ensureSocketPatch(_s);}catch(_eS){}
+    stamp();applyLocalPlatform();
+    /* late resolve — GatewayStore sometimes null at enable */
+    setTimeout(function(){
+      if(!M.GatewayStore){log("late resolve");resolveModules();patchGateway();patchSessionsStore();patchPresenceStore();patchDispatcher();}
+      rearmAfterConnect();
+    },2500);
+    var p=activePreset();
+    log("4.3.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
+    toast("Spoofer 4.3.0 · "+p.label+" ["+p.slot+"]");
+    /* fade on_ready: one boot reconnect so spoof is live without manual pick */
+    if(!bootDone){
+      bootDone=true;
+      setTimeout(function(){forceReconnect("boot");},1600);
+      /* retry once if gateway was not ready */
+      setTimeout(function(){if(STATS.identifies===0){log("boot retry");forceReconnect("boot-retry");}},5000);
     }
+    setTimeout(applyLocalPlatform,2000);
+    setTimeout(applyLocalPlatform,6000);
+    setTimeout(function(){toast(STATS.identifies?"IDENTIFY x"+STATS.identifies+" · "+activeSlot()+" · build "+(activePreset().client_build_number||"?"):"Armed · open settings → pick device");},4500);
+  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 4.3.0 loaded (partial)");}catch(_e){}}
+}
+function onUnload(){for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e){}}unpatches.length=0;pendingRespoof=false;bootDone=false;log("onUnload id="+STATS.identifies+" rc="+STATS.reconnects);}
 
-    if (RN && (RN.ScrollView || RN.View) && RN.Text) {
-      try {
-        var Scroll = RN.ScrollView || RN.View;
-        var Touch = RN.TouchableOpacity || RN.Pressable || RN.View;
-        var rows = [];
-        rows.push(
-          React.createElement(
-            RN.Text,
-            {
-              key: "h",
-              style: {
-                color: "#fff",
-                fontSize: 18,
-                fontWeight: "700",
-                margin: 16
-              }
-            },
-            "Spoofer 3.2.0 — " + label + " [" + slot + "]"
-          )
-        );
-        rows.push(
-          React.createElement(
-            RN.Text,
-            {
-              key: "s",
-              style: { color: "#888", marginHorizontal: 16, marginBottom: 12 }
-            },
-            "ID " +
-              STATS.identifies +
-              " · native " +
-              STATS.nativeHits +
-              " · resumeBlocked " +
-              STATS.resumesBlocked
-          )
-        );
-        rows.push(
-          React.createElement(
-            Touch,
-            {
-              key: "pick",
-              onPress: openPicker,
-              style: {
-                padding: 14,
-                backgroundColor: "#5865F2",
-                marginHorizontal: 16,
-                borderRadius: 8,
-                marginBottom: 8
-              }
-            },
-            React.createElement(
-              RN.Text,
-              {
-                style: {
-                  color: "#fff",
-                  textAlign: "center",
-                  fontWeight: "600"
-                }
-              },
-              "Pick device"
-            )
-          )
-        );
-        rows.push(
-          React.createElement(
-            Touch,
-            {
-              key: "rc",
-              onPress: forceReconnect,
-              style: {
-                padding: 14,
-                backgroundColor: "#ED4245",
-                marginHorizontal: 16,
-                borderRadius: 8,
-                marginBottom: 12
-              }
-            },
-            React.createElement(
-              RN.Text,
-              {
-                style: {
-                  color: "#fff",
-                  textAlign: "center",
-                  fontWeight: "600"
-                }
-              },
-              "Force full reconnect"
-            )
-          )
-        );
-        for (var j = 0; j < ORDER.length; j++) {
-          (function (key) {
-            var pr = PRESETS[key];
-            if (!pr) return;
-            rows.push(
-              React.createElement(
-                Touch,
-                {
-                  key: key,
-                  onPress: function () {
-                    setProfile(key);
-                  },
-                  style: {
-                    paddingVertical: 14,
-                    paddingHorizontal: 16,
-                    borderBottomWidth: 1,
-                    borderBottomColor: "#333"
-                  }
-                },
-                React.createElement(
-                  RN.Text,
-                  {
-                    style: {
-                      color: cur === key ? "#5865F2" : "#fff",
-                      fontSize: 16
-                    }
-                  },
-                  (cur === key ? "✓ " : "") + pr.label + " [" + pr.slot + "]"
-                ),
-                React.createElement(
-                  RN.Text,
-                  { style: { color: "#888", fontSize: 12 } },
-                  pr.browser + " / " + pr.device
-                )
-              )
-            );
-          })(ORDER[j]);
-        }
-        return React.createElement(Scroll, { style: { flex: 1 } }, rows);
-      } catch (e) {
-        log("RN err", String(e));
-      }
+function Settings(){
+  if(!M.React){try{M.React=(metro.common&&metro.common.React)||fbp("useState","useEffect","createElement");}catch(_e){}}
+  if(!M.RN){try{M.RN=(ui.components&&ui.components.General)||(metro.common&&metro.common.ReactNative)||fbp("View","Text","ScrollView");}catch(_e2){}}
+  if(!M.Forms){try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow");}catch(_e3){}}
+  if(!M.ActionSheet){try{M.ActionSheet=fbp("showSimpleActionSheet");}catch(_e4){}}
+  try{if(vendetta.storage&&vendetta.storage.useProxy)vendetta.storage.useProxy(storage);}catch(_e){}
+  ensure();
+  var React=M.React,RN=M.RN,Forms=M.Forms;
+  var cur=storage.profile||"vr",label=activePreset().label,slot=activeSlot(),build=activePreset().client_build_number;
+  var h=statusLine();// "+label+" → "+slot+" · build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;
+  if(React&&React.createElement){
+    if(Forms&&Forms.FormRow){
+      try{
+        var kids=[];
+        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 4.3.0",subLabel:h}));
+        if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
+        kids.push(React.createElement(Forms.FormRow,{label:"Pick device (sheet)",subLabel:"ActionSheet",onPress:openPicker}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){applyLocalPlatform();toast("client="+activeSlot());}}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Diagnostics",subLabel:"GW="+!!M.GatewayStore+" NWS="+!!M.NativeWS+" Sess="+!!M.SessionsStore+" ID="+STATS.identifies+" RC="+STATS.reconnects,onPress:function(){rearmAfterConnect();toast("GW="+!!M.GatewayStore+" ID="+STATS.identifies+" RC="+STATS.reconnects+" slot="+activeSlot());}}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Force reconnect",subLabel:"wipe + close(4000)",onPress:function(){forceReconnect("manual");}}));
+        if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
+        for(var i=0;i<ORDER.length;i++){(function(key){var pr=PRESETS[key];if(!pr)return;kids.push(React.createElement(Forms.FormRow,{label:pr.label+(cur===key?"  ✓":""),subLabel:pr.browser+" · build "+pr.client_build_number+" → "+pr.slot,onPress:function(){setProfile(key);}}));})(ORDER[i]);}
+        if(Forms.FormSection)return React.createElement(Forms.FormSection,{title:"Device spoof"},kids);
+        return React.createElement(React.Fragment||"div",null,kids);
+      }catch(e){log("Forms",String(e));}
     }
-
-    try {
-      return React.createElement(
-        "div",
-        { style: { padding: 16, color: "#fff" } },
-        h
-      );
-    } catch (_e) {}
+    if(RN&&(RN.ScrollView||RN.View)&&RN.Text){
+      try{
+        var Scroll=RN.ScrollView||RN.View,Touch=RN.TouchableOpacity||RN.Pressable||RN.View,rows=[];
+        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 4.3.0 — "+label+" → "+slot));
+        rows.push(React.createElement(RN.Text,{key:"s",style:{color:"#888",marginHorizontal:16,marginBottom:12}},"build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects));
+        rows.push(React.createElement(Touch,{key:"p",onPress:openPicker,style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Pick device")));
+        rows.push(React.createElement(Touch,{key:"r",onPress:function(){applyLocalPlatform();toast("client="+activeSlot());},style:{padding:14,backgroundColor:"#3BA55D",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Refresh icons")));
+        rows.push(React.createElement(Touch,{key:"d",onPress:function(){rearmAfterConnect();toast("GW="+!!M.GatewayStore+" ID="+STATS.identifies+" RC="+STATS.reconnects+" slot="+activeSlot());},style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8,opacity:0.85}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Diagnostics / rearm")));
+        rows.push(React.createElement(Touch,{key:"c",onPress:function(){forceReconnect("manual");},style:{padding:14,backgroundColor:"#ED4245",marginHorizontal:16,borderRadius:8,marginBottom:12}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Force reconnect")));
+        for(var j=0;j<ORDER.length;j++){(function(key){var pr=PRESETS[key];if(!pr)return;rows.push(React.createElement(Touch,{key:key,onPress:function(){setProfile(key);},style:{paddingVertical:14,paddingHorizontal:16,borderBottomWidth:1,borderBottomColor:"#333"}},React.createElement(RN.Text,{style:{color:cur===key?"#5865F2":"#fff",fontSize:16}},(cur===key?"✓ ":"")+pr.label+" → "+pr.slot),React.createElement(RN.Text,{style:{color:"#888",fontSize:12}},pr.browser+" · build "+pr.client_build_number+(pr.device?" · "+pr.device:""))));})(ORDER[j]);}
+        return React.createElement(Scroll,{style:{flex:1}},rows);
+      }catch(e){log("RN",String(e));}
+    }
+    try{return React.createElement("div",{style:{padding:16,color:"#fff"}},h);}catch(_e){}
   }
-
-  try {
-    openPicker();
-  } catch (_e) {}
+  /* never auto-open picker from Settings render — that was the spam bug */
   return null;
 }
 
-return {
-  onLoad: onLoad,
-  onUnload: onUnload,
-  settings: Settings
-};
+return{onLoad:onLoad,onUnload:onUnload,settings:Settings};
 })()
