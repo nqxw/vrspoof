@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 4.3.0 by sy \u2014 Endcord. NativeWS multi-arg, deep SESSIONS_REPLACE, FluxDispatcher priority, double stamp, diagnostics.",
+  "description": "Spoofer 4.4.0 by sy \u2014 Endcord. Sessions toast deduped (no loop). applyLocal throttle. fade+headers.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "4.3.0",
-  "hash": "0817ab4c662432efda1b89c43c40681963c0b650f9d954e38f0b18140a247df1"
+  "version": "4.4.0",
+  "hash": "2f7dffd7d2c08c612f23d59e3285cd24ffe3199649185570cf25abbc9aa7364f"
 }

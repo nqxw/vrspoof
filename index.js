@@ -1,12 +1,10 @@
 (()=>{
 /**
- * Spoofer 4.3.0 by sy — Endcord only.
- * Pass 4.3.0:
- *  - NativeWS multi-arg + binary skip safety
- *  - FluxDispatcher from metro.common first
- *  - SESSIONS_REPLACE deep payload walk
- *  - stamp SuperProps before every reconnect
- *  - alias keys + status line in settings
+ * Spoofer 4.4.0 by sy — Endcord only.
+ * Pass 4.4.0:
+ *  - Sessions toast deduped (no loop after spoof sticks)
+ *  - applyLocalPlatform throttled
+ *  - prior 4.3 NativeWS / Flux / deep sessions
  */
 var storage=vendetta.plugin.storage,logger=vendetta.logger,patcher=vendetta.patcher,metro=vendetta.metro,ui=vendetta.ui||{};
 function log(){try{var a=["[Spoofer]"];for(var i=0;i<arguments.length;i++)a.push(arguments[i]);if(logger&&logger.log)logger.log.apply(logger,a);}catch(_e){}}
@@ -42,7 +40,7 @@ var ORDER=["desktop", "windows", "macos", "linux", "web", "browser", "mobile", "
 var VALID={desktop:1,web:1,mobile:1,embedded:1,vr:1};
 var CAPABILITIES=16381;
 var STATS={identifies:0,reconnects:0,sessionFixes:0};
-var unpatches=[],graceUntil=0,pendingRespoof=false,bootDone=false,lastReconnectAt=0;
+var unpatches=[],graceUntil=0,pendingRespoof=false,bootDone=false,lastReconnectAt=0,lastSessionSig="",sessionToastAt=0;
 var launchId=null,launchSig=null,hbSession=null,installId=null;
 var M={React:null,RN:null,Forms:null,GatewayStore:null,SuperProps:null,Http:null,ActionSheet:null,Dispatcher:null,WSClass:null,NativeWS:null,SessionsStore:null,PresenceStore:null,UserStore:null};
 
@@ -118,7 +116,11 @@ function rewriteSessionsMap(sessions){
   }catch(e){log("rewriteSessions",String(e));}
   return sessions;
 }
+var applyLocalBusy=false,applyLocalLast=0;
 function applyLocalPlatform(){
+  var _n=Date.now();
+  if(applyLocalBusy||_n-applyLocalLast<400)return;
+  applyLocalBusy=true;applyLocalLast=_n;
   try{
     var slot=activeSlot();
     if(M.SessionsStore&&typeof M.SessionsStore.getSessions==="function")try{rewriteSessionsMap(M.SessionsStore.getSessions());}catch(_e){}
@@ -126,7 +128,9 @@ function applyLocalPlatform(){
     var me=null;try{if(M.UserStore&&M.UserStore.getCurrentUser){var u=M.UserStore.getCurrentUser();if(u)me=u.id;}}catch(_e3){}
     if(M.PresenceStore&&me){try{var status=(typeof M.PresenceStore.getStatus==="function"&&M.PresenceStore.getStatus(me))||"online";var state=M.PresenceStore.getState&&M.PresenceStore.getState();if(state&&state.clientStatuses){var cur=state.clientStatuses[me]||{},next={},ck;for(ck in cur)if(Object.prototype.hasOwnProperty.call(cur,ck))next[ck]=cur[ck];next[slot]=status;state.clientStatuses[me]=next;}}catch(_e4){}}
     try{if(M.Dispatcher&&typeof M.Dispatcher.dispatch==="function")M.Dispatcher.dispatch({type:"PRESENCE_UPDATES",updates:[]});}catch(_e5){}
+    log("applyLocalPlatform slot="+slot+" fixes="+STATS.sessionFixes);
   }catch(e){log("applyLocalPlatform",String(e));}
+  finally{applyLocalBusy=false;}
 }
 
 function stamp(){var pr=props();try{var mod=M.SuperProps;if(mod){try{if("superProperties" in mod)mod.superProperties=pr;}catch(_e){}try{if("_superProperties" in mod)mod._superProperties=pr;}catch(_e2){}try{if("clientProperties" in mod)mod.clientProperties=pr;}catch(_e3){}}}catch(_e4){}try{storage._forced_props=pr;}catch(_e5){}}
@@ -296,7 +300,7 @@ function patchDispatcher(){
     rewriteSessionsMap(sessions);
     try{if(M.SessionsStore&&M.SessionsStore.getSessions)rewriteSessionsMap(M.SessionsStore.getSessions());}catch(_eG){}
     var bits=[];for(var i=0;i<sessions.length;i++){var s=sessions[i]||{},ci=s.clientInfo||s.client_info||{};bits.push(String(ci.client||"?")+"/"+String(ci.os||"?"));}
-    if(bits.length)toast("Sessions: "+bits.slice(0,5).join(" · "));
+    var sig=bits.slice(0,5).join("|");var now=Date.now();if(bits.length&&sig!==lastSessionSig&&now-sessionToastAt>10000){lastSessionSig=sig;sessionToastAt=now;toast("Sessions: "+bits.slice(0,5).join(" · "));}
     else setTimeout(applyLocalPlatform,100);
   }catch(_e4){}});if(typeof u4==="function")keep(u4);}catch(_e5){}
 }
@@ -324,8 +328,8 @@ function onLoad(){
       rearmAfterConnect();
     },2500);
     var p=activePreset();
-    log("4.3.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
-    toast("Spoofer 4.3.0 · "+p.label+" ["+p.slot+"]");
+    log("4.4.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
+    toast("Spoofer 4.4.0 · "+p.label+" ["+p.slot+"]");
     /* fade on_ready: one boot reconnect so spoof is live without manual pick */
     if(!bootDone){
       bootDone=true;
@@ -336,7 +340,7 @@ function onLoad(){
     setTimeout(applyLocalPlatform,2000);
     setTimeout(applyLocalPlatform,6000);
     setTimeout(function(){toast(STATS.identifies?"IDENTIFY x"+STATS.identifies+" · "+activeSlot()+" · build "+(activePreset().client_build_number||"?"):"Armed · open settings → pick device");},4500);
-  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 4.3.0 loaded (partial)");}catch(_e){}}
+  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 4.4.0 loaded (partial)");}catch(_e){}}
 }
 function onUnload(){for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e){}}unpatches.length=0;pendingRespoof=false;bootDone=false;log("onUnload id="+STATS.identifies+" rc="+STATS.reconnects);}
 
@@ -354,7 +358,7 @@ function Settings(){
     if(Forms&&Forms.FormRow){
       try{
         var kids=[];
-        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 4.3.0",subLabel:h}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 4.4.0",subLabel:h}));
         if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
         kids.push(React.createElement(Forms.FormRow,{label:"Pick device (sheet)",subLabel:"ActionSheet",onPress:openPicker}));
         kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){applyLocalPlatform();toast("client="+activeSlot());}}));
@@ -369,7 +373,7 @@ function Settings(){
     if(RN&&(RN.ScrollView||RN.View)&&RN.Text){
       try{
         var Scroll=RN.ScrollView||RN.View,Touch=RN.TouchableOpacity||RN.Pressable||RN.View,rows=[];
-        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 4.3.0 — "+label+" → "+slot));
+        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 4.4.0 — "+label+" → "+slot));
         rows.push(React.createElement(RN.Text,{key:"s",style:{color:"#888",marginHorizontal:16,marginBottom:12}},"build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects));
         rows.push(React.createElement(Touch,{key:"p",onPress:openPicker,style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Pick device")));
         rows.push(React.createElement(Touch,{key:"r",onPress:function(){applyLocalPlatform();toast("client="+activeSlot());},style:{padding:14,backgroundColor:"#3BA55D",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Refresh icons")));

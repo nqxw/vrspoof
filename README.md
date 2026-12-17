@@ -1,1 +1,1 @@
-Endcord. Delete old Spoofer. Root: manifest.json + index.js
+Endcord Spoofer 4.4.0 — sessions toast loop fixed
