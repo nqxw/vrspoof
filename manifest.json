@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 6.2.1 \u2014 Multispoof max 5, V4.4 native WS, no auto-multi load.",
+  "description": "Spoofer 6.3.0 by sy \u2014 VR as Android Discord VR, auto-reconnect on pick, ActionSheet, multispoof\u00d75.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "6.2.1",
-  "hash": "53001c9fe5880a638c31c604b00a78716a3c52c33079aae85c3a0606fdb14607"
+  "version": "6.3.0",
+  "hash": "7e0de78bc3a8b99c039dfc4d97e3d96f71f81e4537e2738838a2506b709926d0"
 }
