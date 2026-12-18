@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 6.0.0 by sy \u2014 Lean rewrite. IDENTIFY inject, no boot force-close, Settings safe, pick then Reconnect, multispoof.",
+  "description": "Spoofer 4.4.0 by sy \u2014 Endcord. Sessions toast deduped (no loop). applyLocal throttle. fade+headers.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "6.0.0",
-  "hash": "d22efc277b1fa04d9d270a9c1db7dd663e8e1fc8a6f8883471240f771028e25a"
+  "version": "4.4.0",
+  "hash": "2f7dffd7d2c08c612f23d59e3285cd24ffe3199649185570cf25abbc9aa7364f"
 }

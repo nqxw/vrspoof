@@ -1,1 +1,1 @@
-Spoofer 6.0.0
+Endcord Spoofer 4.4.0 — sessions toast loop fixed
