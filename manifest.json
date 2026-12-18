@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 5.2.0 by sy \u2014 Endcord-safe. Multispoof + IDENTIFY spoof. No stringify re-entry, Settings no write loop, soft boot reconnect, apply throttle.",
+  "description": "Spoofer 5.4.0 by sy \u2014 Settings render-safe (no ensure loop), soft reconnect, multispoof, full device list.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "5.2.0",
-  "hash": "eefd741a17969d92d149c01f93dd034a5c7a05e39cc8083779e121612f18aa9c"
+  "version": "5.4.0",
+  "hash": "d5fdd9c8e2ebfc65a8761c7817c738bccc2d300f596b748f3850037392e8860c"
 }

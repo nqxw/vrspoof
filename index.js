@@ -1,7 +1,9 @@
 (()=>{
 /**
- * Spoofer 5.2.0 by sy — Endcord only.
- * Pass 5.2.0: Endcord-safe harden (stringify re-entry, Settings no write, apply throttle, soft boot)
+ * Spoofer 5.4.0 by sy — Endcord only.
+ * Pass 5.4.0: Settings no ensure loop, safe status, soft boot, device list
+ *  - prior 5.3.0: soft setProfile reconnect (no crash), safer close
+ *  - prior 5.2.0: Endcord-safe harden (stringify re-entry, Settings no write, apply throttle, soft boot)
  *  - prior 5.1.0: multispoof hardened
  *  - prior 5.0.0: multispoof satellites (fade multispoof.py)
  *  - prior 4.4:
@@ -72,6 +74,10 @@ function ensure(){
 }
 function ensureOnce(){if(defaultsInited)return;defaultsInited=true;ensure();}
 function activePreset(){ensure();return PRESETS[storage.profile]||PRESETS.vr;}
+/* read-only — safe inside Settings render (no storage writes) */
+function peekProfile(){try{var k=storage.profile;return(typeof k==="string"&&PRESETS[k])?k:"vr";}catch(_e){return"vr";}}
+function peekPreset(){return PRESETS[peekProfile()]||PRESETS.vr||{label:"?",slot:"desktop",client_build_number:0};}
+function peekSlot(){var s=peekPreset().slot;return(VALID&&VALID[s])?s:"desktop";}
 function activeSlot(){var s=activePreset().slot;return VALID[s]?s:"vr";}
 
 function fullProps(preset){
@@ -175,24 +181,51 @@ function wipe(){try{var store=M.GatewayStore;if(!store)return;try{if(typeof stor
 
 function forceReconnect(reason){
   var now=Date.now();
-  if(now-lastReconnectAt<4000){log("reconnect rate-limit");return false;}
-  lastReconnectAt=now;STATS.reconnects++;stamp();wipe();stamp();graceUntil=now+8000;pendingRespoof=true;
+  if(now-lastReconnectAt<5000){log("reconnect rate-limit");return false;}
+  lastReconnectAt=now;
+  try{STATS.reconnects++;}catch(_e){}
+  try{stamp();}catch(_e2){}
+  try{wipe();}catch(_e3){}
+  try{stamp();}catch(_e4){}
+  graceUntil=now+10000;
+  pendingRespoof=true;
   try{
-    var store=M.GatewayStore,sock=null;
-    try{if(store&&typeof store.getSocket==="function")sock=store.getSocket();}catch(_e){}
+    resolveModules();
+    var store=M.GatewayStore,sock=null,closed=false;
+    try{if(store&&typeof store.getSocket==="function")sock=store.getSocket();}catch(_e5){}
     if(sock){
-      var closed=false;
-      try{var ws=sock.webSocket||sock._ws||sock.ws;if(ws&&typeof ws.close==="function"){var rs=ws.readyState;if(rs!==2&&rs!==3){try{ws.close(4000,"spoof");closed=true;log("closed 4000",reason||"");}catch(_e1){try{ws.close(1000);closed=true;}catch(_e2){}}}}}catch(_e3){}
-      if(!closed){try{if(typeof sock.close==="function"){try{sock.close(4000);}catch(_e4){sock.close();}closed=true;}}catch(_e5){}}
-      if(closed){setTimeout(function(){wipe();stamp();rearmAfterConnect();},80);toast("Reconnecting → "+activeSlot());return true;}
-      /* PlatformSpoof: close then connect if still stuck */
-      try{if(typeof sock.connect==="function"){setTimeout(function(){try{wipe();stamp();sock.connect();rearmAfterConnect();}catch(_eC){}},500);toast("Reconnect connect()");return true;}}catch(_eD){}
+      try{
+        var ws=sock.webSocket||sock._ws||sock.ws;
+        if(ws&&typeof ws.close==="function"){
+          var rs=ws.readyState;
+          if(rs!==2&&rs!==3){
+            try{ws.close(1000,"spoof");closed=true;}catch(_e6){
+              try{ws.close();closed=true;}catch(_e7){}
+            }
+          }
+        }
+      }catch(_e8){}
+      if(!closed){
+        try{if(typeof sock.close==="function"){sock.close();closed=true;}}catch(_e9){}
+      }
     }
-    if(store&&typeof store.disconnect==="function"){try{store.disconnect();}catch(_e6){}setTimeout(function(){try{wipe();stamp();if(typeof store.connect==="function")store.connect();rearmAfterConnect();}catch(_e7){}},400);toast("Reconnecting…");return true;}
-    toast("Force-stop Endcord once");return false;
-  }catch(e){toast("Force-stop Endcord once");return false;}
+    /* last resort: native WS module not required */
+    log("reconnect",reason||"",closed?"closed":"no-socket");
+  }catch(e){log("forceReconnect",String(e&&e.message||e));}
+  setTimeout(function(){try{rearmAfterConnect();}catch(_e){}},800);
+  setTimeout(function(){try{applyLocalPlatform();}catch(_e){}},1200);
+  return true;
 }
-function statusLine(){var p=activePreset();return p.label+" → "+p.slot+" · build "+(p.client_build_number||"?")+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;}
+
+
+function statusLine(){
+  try{
+    var p=peekPreset();
+    return p.label+" → "+(p.slot||"?")+" · build "+(p.client_build_number||"?")
+      +" · ID "+(STATS&&STATS.identifies||0)+" · RC "+(STATS&&STATS.reconnects||0)
+      +(multiRunning?(" · multi "+(multiStatus||"on")):"");
+  }catch(_e){return "Spoofer";}
+}
 
 function normKey(k){k=String(k||"").toLowerCase().trim();return ALIASES[k]||k;}
 
@@ -390,7 +423,16 @@ function toggleMultiKey(key){
   try{storage.multiKeys=arr;}catch(_e){}
 }
 
-function setProfile(key){if(!PRESETS[key])return;try{storage.profile=key;}catch(_e){}stamp();toast("Spoofer → "+PRESETS[key].label+" ["+PRESETS[key].slot+"]");applyLocalPlatform();setTimeout(function(){forceReconnect("profile");},150);}
+function setProfile(key){
+  if(!PRESETS[key])return;
+  try{storage.profile=key;}catch(_e){}
+  try{stamp();applyLocalPlatform();}catch(_e2){}
+  toast("Spoofer → "+PRESETS[key].label+" ["+PRESETS[key].slot+"]");
+  /* soft reconnect — longer delay so UI doesn't die mid-navigation */
+  setTimeout(function(){
+    try{forceReconnect("profile");}catch(e){log("setProfile reconnect",String(e));}
+  },900);
+}
 
 function restHeaders(base){
   var pr=props(),h={},k,old=base||{};
@@ -541,7 +583,7 @@ function patchDispatcher(){
 }
 
 function openPicker(){
-  ensure();
+  try{ensure();}catch(_e){}
   var options=[];
   for(var i=0;i<ORDER.length;i++){(function(key){var pr=PRESETS[key];if(!pr)return;options.push({label:(storage.profile===key?"✓ ":"")+pr.label+" → "+pr.slot,onPress:function(){setProfile(key);}});})(ORDER[i]);}
   try{if(M.ActionSheet&&M.ActionSheet.showSimpleActionSheet){M.ActionSheet.showSimpleActionSheet({header:{title:"Spoofer — "+(storage.profile||"vr")},options:options});return true;}}catch(e){log("sheet",String(e));}
@@ -563,90 +605,116 @@ function onLoad(){
       rearmAfterConnect();
     },2500);
     var p=activePreset();
-    log("5.2.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
-    toast("Spoofer 5.2.0 · "+p.label+" ["+p.slot+"]");
+    log("5.4.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
+    toast("Spoofer 5.4.0 · "+p.label+" ["+p.slot+"]");
     /* fade on_ready: one boot reconnect so spoof is live without manual pick */
     if(!bootDone){
       bootDone=true;
-      setTimeout(function(){if(STATS.identifies===0)forceReconnect("boot");},2200);
+      setTimeout(function(){try{if(STATS.identifies===0)forceReconnect("boot");}catch(_e){}},3500);
       /* retry once if gateway was not ready */
-      setTimeout(function(){if(STATS.identifies===0){log("boot retry");forceReconnect("boot-retry");}},7000);
+      setTimeout(function(){try{if(STATS.identifies===0){log("boot retry");forceReconnect("boot-retry");}}catch(_e){}},9000);
     }
     setTimeout(applyLocalPlatform,2000);
     setTimeout(applyLocalPlatform,6000);
     setTimeout(function(){toast(STATS.identifies?"IDENTIFY x"+STATS.identifies+" · "+activeSlot()+" · build "+(activePreset().client_build_number||"?"):"Armed · open settings → pick device");},4500);
-  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 5.2.0 loaded (partial)");}catch(_e){}}
+  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 5.4.0 loaded (partial)");}catch(_e){}}
 }
 function onUnload(){try{stopAllMulti("unload");}catch(_e0){}for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e){}}unpatches.length=0;pendingRespoof=false;bootDone=false;log("onUnload id="+STATS.identifies+" rc="+STATS.reconnects);}
 
 function Settings(){
-  if(!M.React){try{M.React=(metro.common&&metro.common.React)||fbp("useState","useEffect","createElement");}catch(_e){}}
-  if(!M.RN){try{M.RN=(ui.components&&ui.components.General)||(metro.common&&metro.common.ReactNative)||fbp("View","Text","ScrollView");}catch(_e2){}}
-  if(!M.Forms){try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow");}catch(_e3){}}
-  if(!M.ActionSheet){try{M.ActionSheet=fbp("showSimpleActionSheet");}catch(_e4){}}
-  try{if(vendetta.storage&&vendetta.storage.useProxy)vendetta.storage.useProxy(storage);}catch(_e){}
-  /* no ensure() writes every render — prevents useProxy loops */
-  var React=M.React,RN=M.RN,Forms=M.Forms;
-  var cur=storage.profile||"vr",label=activePreset().label,slot=activeSlot(),build=activePreset().client_build_number;
-  var h=statusLine();// "+label+" → "+slot+" · build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;
-  if(React&&React.createElement){
+  try{
+    if(!M.React){try{M.React=(metro.common&&metro.common.React)||fbp("useState","useEffect","createElement");}catch(_e){}}
+    if(!M.RN){try{M.RN=(ui.components&&ui.components.General)||(metro.common&&metro.common.ReactNative)||fbp("View","Text","ScrollView");}catch(_e2){}}
+    if(!M.Forms){try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow","FormSwitch","FormInput")||fbp("FormRow","FormSwitch");}catch(_e3){}}
+    if(!M.ActionSheet){try{M.ActionSheet=fbp("showSimpleActionSheet");}catch(_e4){}}
+    try{if(vendetta.storage&&vendetta.storage.useProxy)vendetta.storage.useProxy(storage);}catch(_e){}
+    var React=M.React,RN=M.RN,Forms=M.Forms;
+    if(!React||!React.createElement)return null;
+
+    var cur,label,slot,build,h;
+    try{
+      cur=peekProfile();
+      var p=peekPreset();
+      label=p.label||cur;slot=p.slot||"?";build=p.client_build_number||0;
+      h=statusLine();
+    }catch(_e5){cur="vr";label="?";slot="?";build=0;h="Spoofer";}
+
     if(Forms&&Forms.FormRow){
       try{
         var kids=[];
-        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 5.2.0",subLabel:h}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 5.4.0",subLabel:h}));
         if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
-        kids.push(React.createElement(Forms.FormRow,{label:"Pick device (sheet)",subLabel:"ActionSheet",onPress:openPicker}));
-        
-      kids.push(React.createElement(Forms.FormRow,{label:"Multispoof (fade)",subLabel:(multiRunning?multiStatus:"off · max "+MAX_SATS+" · READY stagger")}));
-      kids.push(React.createElement(Forms.FormRow,{
-        label:multiRunning?"Stop multispoof":"Start multispoof",
-        subLabel:Array.isArray(storage.multiKeys)?storage.multiKeys.join(", "):"pick below",
-        onPress:function(){
-          if(multiRunning)stopAllMulti("user");
-          else{
-            ensure();
-            var keys=Array.isArray(storage.multiKeys)&&storage.multiKeys.length?storage.multiKeys.slice():["vr","mobile"];
-            startMulti(keys);
+        kids.push(React.createElement(Forms.FormRow,{label:"Pick device (sheet)",subLabel:label+" → "+slot,onPress:function(){try{openPicker();}catch(e){log("picker",String(e));}}}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Multispoof",subLabel:multiRunning?(multiStatus||"on"):("off · max "+MAX_SATS)}));
+        kids.push(React.createElement(Forms.FormRow,{
+          label:multiRunning?"Stop multispoof":"Start multispoof",
+          subLabel:(Array.isArray(storage.multiKeys)?storage.multiKeys.join(", "):"toggle chips below"),
+          onPress:function(){
+            try{
+              if(multiRunning)stopAllMulti("user");
+              else{
+                var keys=(Array.isArray(storage.multiKeys)&&storage.multiKeys.length)?storage.multiKeys.slice():["vr","mobile"];
+                startMulti(keys);
+              }
+            }catch(e){toast(String(e&&e.message||e));}
           }
-        }
-      }));
-      /* toggle chips for multi keys */
-      (function(){
-        var picks=["desktop","mobile","ios","vr","web","xbox","playstation"];
-        for(var pi=0;pi<picks.length;pi++){(function(pk){
-          var on=Array.isArray(storage.multiKeys)&&storage.multiKeys.indexOf(pk)>=0;
-          kids.push(React.createElement(Forms.FormRow,{
-            label:(on?"✓ ":"○ ")+pk+(PRESETS[pk]?" · "+PRESETS[pk].slot:""),
-            subLabel:on?"in multi set":"tap to toggle",
-            onPress:function(){toggleMultiKey(pk);toast((Array.isArray(storage.multiKeys)?storage.multiKeys:[]).join(", ")||"none");}
-          }));
-        })(picks[pi]);}
-      })();
-kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){applyLocalPlatform();toast("client="+activeSlot());}}));
-        kids.push(React.createElement(Forms.FormRow,{label:"Diagnostics",subLabel:"GW="+!!M.GatewayStore+" NWS="+!!M.NativeWS+" Sess="+!!M.SessionsStore+" ID="+STATS.identifies+" RC="+STATS.reconnects,onPress:function(){rearmAfterConnect();toast("GW="+!!M.GatewayStore+" ID="+STATS.identifies+" RC="+STATS.reconnects+" slot="+activeSlot());}}));
-        kids.push(React.createElement(Forms.FormRow,{label:"Force reconnect",subLabel:"wipe + close(4000)",onPress:function(){forceReconnect("manual");}}));
+        }));
+        (function(){
+          var picks=["desktop","mobile","ios","vr","web","xbox","playstation"];
+          for(var pi=0;pi<picks.length;pi++){(function(pk){
+            if(!PRESETS[pk])return;
+            var on=Array.isArray(storage.multiKeys)&&storage.multiKeys.indexOf(pk)>=0;
+            kids.push(React.createElement(Forms.FormRow,{
+              label:(on?"✓ ":"○ ")+pk+" · "+(PRESETS[pk].slot||""),
+              subLabel:on?"in multi set":"tap to toggle",
+              onPress:function(){try{toggleMultiKey(pk);}catch(_e){}}
+            }));
+          })(picks[pi]);}
+        })();
         if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
-        for(var i=0;i<ORDER.length;i++){(function(key){var pr=PRESETS[key];if(!pr)return;kids.push(React.createElement(Forms.FormRow,{label:pr.label+(cur===key?"  ✓":""),subLabel:pr.browser+" · build "+pr.client_build_number+" → "+pr.slot,onPress:function(){setProfile(key);}}));})(ORDER[i]);}
-        if(Forms.FormSection)return React.createElement(Forms.FormSection,{title:"Device spoof"},kids);
-        return React.createElement(React.Fragment||"div",null,kids);
-      }catch(e){log("Forms",String(e));}
+        kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){try{applyLocalPlatform();toast("client="+peekSlot());}catch(_e){}}}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Force reconnect",subLabel:"soft close + respoof",onPress:function(){try{forceReconnect("manual");}catch(_e){}}}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Status",subLabel:h}));
+        if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
+        kids.push(React.createElement(Forms.FormRow,{label:"Devices",subLabel:"tap to spoof"}));
+        for(var i=0;i<ORDER.length;i++){(function(key){
+          var pr=PRESETS[key];if(!pr)return;
+          kids.push(React.createElement(Forms.FormRow,{
+            label:(cur===key?"✓ ":"")+pr.label,
+            subLabel:pr.slot+" · "+(pr.browser||"")+" · build "+(pr.client_build_number||""),
+            onPress:function(){try{setProfile(key);}catch(e){log("setProfile",String(e));toast(String(e&&e.message||e));}}
+          }));
+        })(ORDER[i]);}
+        if(Forms.FormSection)return React.createElement(Forms.FormSection,{title:"Spoofer"},kids);
+        return React.createElement(React.Fragment,null,kids);
+      }catch(e){log("Forms Settings",String(e));}
     }
+
     if(RN&&(RN.ScrollView||RN.View)&&RN.Text){
       try{
-        var Scroll=RN.ScrollView||RN.View,Touch=RN.TouchableOpacity||RN.Pressable||RN.View,rows=[];
-        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 5.2.0 — "+label+" → "+slot));
-        rows.push(React.createElement(RN.Text,{key:"s",style:{color:"#888",marginHorizontal:16,marginBottom:12}},"build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects));
-        rows.push(React.createElement(Touch,{key:"p",onPress:openPicker,style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Pick device")));
-        rows.push(React.createElement(Touch,{key:"r",onPress:function(){applyLocalPlatform();toast("client="+activeSlot());},style:{padding:14,backgroundColor:"#3BA55D",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Refresh icons")));
-        rows.push(React.createElement(Touch,{key:"d",onPress:function(){rearmAfterConnect();toast("GW="+!!M.GatewayStore+" ID="+STATS.identifies+" RC="+STATS.reconnects+" slot="+activeSlot());},style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8,opacity:0.85}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Diagnostics / rearm")));
-        rows.push(React.createElement(Touch,{key:"c",onPress:function(){forceReconnect("manual");},style:{padding:14,backgroundColor:"#ED4245",marginHorizontal:16,borderRadius:8,marginBottom:12}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Force reconnect")));
-        for(var j=0;j<ORDER.length;j++){(function(key){var pr=PRESETS[key];if(!pr)return;rows.push(React.createElement(Touch,{key:key,onPress:function(){setProfile(key);},style:{paddingVertical:14,paddingHorizontal:16,borderBottomWidth:1,borderBottomColor:"#333"}},React.createElement(RN.Text,{style:{color:cur===key?"#5865F2":"#fff",fontSize:16}},(cur===key?"✓ ":"")+pr.label+" → "+pr.slot),React.createElement(RN.Text,{style:{color:"#888",fontSize:12}},pr.browser+" · build "+pr.client_build_number+(pr.device?" · "+pr.device:""))));})(ORDER[j]);}
+        var Scroll=RN.ScrollView||RN.View;
+        var Touch=RN.TouchableOpacity||RN.Pressable||RN.View;
+        var rows=[];
+        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 5.4"));
+        rows.push(React.createElement(RN.Text,{key:"s",style:{color:"#888",marginHorizontal:16,marginBottom:12}},h));
+        rows.push(React.createElement(Touch,{key:"ms",onPress:function(){
+          try{if(multiRunning)stopAllMulti("user");else startMulti((storage.multiKeys&&storage.multiKeys.length)?storage.multiKeys:["vr","mobile"]);}catch(_e){}
+        },style:{padding:14,backgroundColor:multiRunning?"#ED4245":"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8}},
+          React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},multiRunning?"Stop multispoof":"Start multispoof")));
+        rows.push(React.createElement(Touch,{key:"r",onPress:function(){try{applyLocalPlatform();}catch(_e){}},style:{padding:14,backgroundColor:"#3BA55D",marginHorizontal:16,borderRadius:8,marginBottom:8}},
+          React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Refresh icons")));
+        rows.push(React.createElement(Touch,{key:"c",onPress:function(){try{forceReconnect("manual");}catch(_e){}},style:{padding:14,backgroundColor:"#ED4245",marginHorizontal:16,borderRadius:8,marginBottom:12}},
+          React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Force reconnect")));
+        for(var j=0;j<ORDER.length;j++){(function(key){
+          var pr=PRESETS[key];if(!pr)return;
+          rows.push(React.createElement(Touch,{key:key,onPress:function(){try{setProfile(key);}catch(_e){}},style:{paddingVertical:14,paddingHorizontal:16,borderBottomWidth:1,borderBottomColor:"#333"}},
+            React.createElement(RN.Text,{style:{color:cur===key?"#5865F2":"#fff",fontSize:16}},(cur===key?"✓ ":"")+pr.label+" → "+pr.slot),
+            React.createElement(RN.Text,{style:{color:"#888",fontSize:12}},(pr.browser||"")+" · build "+(pr.client_build_number||""))));
+        })(ORDER[j]);}
         return React.createElement(Scroll,{style:{flex:1}},rows);
-      }catch(e){log("RN",String(e));}
+      }catch(e){log("RN Settings",String(e));}
     }
-    try{return React.createElement("div",{style:{padding:16,color:"#fff"}},h);}catch(_e){}
-  }
-  /* never auto-open picker from Settings render — that was the spam bug */
+  }catch(e){log("Settings fatal",String(e));}
   return null;
 }
 
