@@ -1,7 +1,10 @@
 (()=>{
 /**
- * Spoofer 4.4.0 by sy — Endcord only.
- * Pass 4.4.0:
+ * Spoofer 5.2.0 by sy — Endcord only.
+ * Pass 5.2.0: Endcord-safe harden (stringify re-entry, Settings no write, apply throttle, soft boot)
+ *  - prior 5.1.0: multispoof hardened
+ *  - prior 5.0.0: multispoof satellites (fade multispoof.py)
+ *  - prior 4.4:
  *  - Sessions toast deduped (no loop after spoof sticks)
  *  - applyLocalPlatform throttled
  *  - prior 4.3 NativeWS / Flux / deep sessions
@@ -41,13 +44,33 @@ var VALID={desktop:1,web:1,mobile:1,embedded:1,vr:1};
 var CAPABILITIES=16381;
 var STATS={identifies:0,reconnects:0,sessionFixes:0};
 var unpatches=[],graceUntil=0,pendingRespoof=false,bootDone=false,lastReconnectAt=0,lastSessionSig="",sessionToastAt=0;
+/* fade multispoof.py — extra gateway sessions, max 3 (mobile-safe), READY stagger */
+var MAX_SATS=3, STAGGER_MS=3500, READY_TIMEOUT_MS=22000, SAT_MAX_RETRY=2;
+var satellites=[];
+var multiRunning=false;
+var multiStatus="";
+var multiGen=0;
+var ALIASES={pc:"desktop",win:"windows",mac:"macos",browser:"web",website:"web",phone:"mobile",android:"android",iphone:"ios",ps:"playstation",ps5:"playstation",xbox:"xbox",quest:"vr",quest2:"quest2",quest3:"quest3"};
+
 var launchId=null,launchSig=null,hbSession=null,installId=null;
-var M={React:null,RN:null,Forms:null,GatewayStore:null,SuperProps:null,Http:null,ActionSheet:null,Dispatcher:null,WSClass:null,NativeWS:null,SessionsStore:null,PresenceStore:null,UserStore:null};
+var M={React:null,RN:null,Forms:null,GatewayStore:null,SuperProps:null,Http:null,ActionSheet:null,Dispatcher:null,WSClass:null,NativeWS:null,SessionsStore:null,PresenceStore:null,UserStore:null,Auth:null};
 
 function keep(u){if(typeof u==="function")unpatches.push(u);}
 function uuid(){try{if(typeof crypto!=="undefined"&&crypto.randomUUID)return crypto.randomUUID();}catch(_e){}return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==="x"?r:(r&0x3|0x8)).toString(16);});}
 function ensureIds(){try{if(!storage.client_launch_id)storage.client_launch_id=uuid();if(!storage.launch_signature)storage.launch_signature=uuid();if(!storage.client_heartbeat_session_id)storage.client_heartbeat_session_id=uuid();if(!storage.installation_id)storage.installation_id=uuid();launchId=storage.client_launch_id;launchSig=storage.launch_signature;hbSession=storage.client_heartbeat_session_id;installId=storage.installation_id;}catch(_e){launchId=uuid();launchSig=uuid();hbSession=uuid();installId=uuid();}}
-function ensure(){try{if(typeof storage.profile!=="string"||!PRESETS[storage.profile])storage.profile="vr";if(typeof storage.buildNumber!=="number")storage.buildNumber=0;if(typeof storage.locale!=="string")storage.locale="en-US";if(typeof storage.timezone!=="string")storage.timezone="America/New_York";}catch(_e){}ensureIds();}
+function ensure(){
+  /* idempotent; safe for Settings — only writes missing keys */
+  try{
+    if(typeof storage.profile!=="string"||!PRESETS[storage.profile])storage.profile="vr";
+    if(!Array.isArray(storage.multiKeys))storage.multiKeys=["vr","mobile"];
+    if(typeof storage.multiOn!=="boolean")storage.multiOn=false;
+    if(typeof storage.buildNumber!=="number")storage.buildNumber=0;
+    if(typeof storage.locale!=="string")storage.locale="en-US";
+    if(typeof storage.timezone!=="string")storage.timezone="America/New_York";
+  }catch(_e){}
+  ensureIds();
+}
+function ensureOnce(){if(defaultsInited)return;defaultsInited=true;ensure();}
 function activePreset(){ensure();return PRESETS[storage.profile]||PRESETS.vr;}
 function activeSlot(){var s=activePreset().slot;return VALID[s]?s:"vr";}
 
@@ -69,7 +92,9 @@ function b64(o){var s=JSON.stringify(o);try{return btoa(unescape(encodeURICompon
 function injectOp2(data){
   if(!data||typeof data!=="object")return data;
   if(data.op!==2&&data.op!=="2")return data;
+  if(_injecting)return data;
   try{
+    _injecting=true;
     var pr=props(),d={},src=data.d||{},k;
     for(k in src)if(Object.prototype.hasOwnProperty.call(src,k))d[k]=src[k];
     d.properties=pr;d.client_properties=pr;
@@ -79,15 +104,26 @@ function injectOp2(data){
     try{storage.lastIdentify=pr.browser+" / "+(pr.device||pr.os)+" build="+pr.client_build_number;}catch(_e){}
     log("IDENTIFY #"+STATS.identifies,"browser="+pr.browser,"os="+pr.os,"device="+(pr.device||"-"),"build="+pr.client_build_number,"→"+activeSlot());
     pendingRespoof=false;
-    setTimeout(applyLocalPlatform,200);setTimeout(applyLocalPlatform,900);
+    setTimeout(function(){applyLocalPlatform();},250);
     return out;
   }catch(e){log("inject",String(e));return data;}
+  finally{_injecting=false;}
 }
 function injectStr(str){
   if(typeof str!=="string"||str.length<12)return str;
   if(str.indexOf('"op":2')===-1&&str.indexOf('"op": 2')===-1)return str;
   if(str.indexOf('"token"')===-1)return str;
-  try{var p=JSON.parse(str);if(p&&(p.op===2||p.op==="2")&&p.d&&p.d.token){var f=injectOp2(p);if(f!==p)return JSON.stringify(f);}}catch(_e){}
+  try{
+    var p=JSON.parse(str);
+    if(p&&(p.op===2||p.op==="2")&&p.d&&p.d.token){
+      var f=injectOp2(p);
+      if(f!==p){
+        /* use native stringify — never re-enter patched JSON.stringify */
+        var sfn=(typeof _nativeStringify==="function")?_nativeStringify:JSON.stringify.bind(JSON);
+        return sfn(f);
+      }
+    }
+  }catch(_e){}
   return str;
 }
 function injectLoose(a0,a1){
@@ -118,6 +154,7 @@ function rewriteSessionsMap(sessions){
 }
 var applyLocalBusy=false,applyLocalLast=0;
 function applyLocalPlatform(){
+  var _now=Date.now();if(_now-lastApplyAt<400)return;lastApplyAt=_now;
   var _n=Date.now();
   if(applyLocalBusy||_n-applyLocalLast<400)return;
   applyLocalBusy=true;applyLocalLast=_n;
@@ -156,6 +193,203 @@ function forceReconnect(reason){
   }catch(e){toast("Force-stop Endcord once");return false;}
 }
 function statusLine(){var p=activePreset();return p.label+" → "+p.slot+" · build "+(p.client_build_number||"?")+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;}
+
+function normKey(k){k=String(k||"").toLowerCase().trim();return ALIASES[k]||k;}
+
+function getAuthToken(){
+  try{resolveModules();if(M.Auth&&typeof M.Auth.getToken==="function"){var t=M.Auth.getToken();if(t&&String(t).length>20)return String(t).replace(/^Bot\s+/i,"").trim();}}catch(_e){}
+  try{var m=fbp("getToken");if(m&&typeof m.getToken==="function"){var t2=m.getToken();if(t2&&String(t2).length>20)return String(t2).replace(/^Bot\s+/i,"").trim();}}catch(_e2){}
+  try{var m2=fbp("getToken","login");if(m2&&m2.getToken){var t3=m2.getToken();if(t3)return String(t3).replace(/^Bot\s+/i,"").trim();}}catch(_e3){}
+  return "";
+}
+
+function propsFromPreset(p){
+  if(!p)return null;
+  var out={},k;
+  for(k in p)if(Object.prototype.hasOwnProperty.call(p,k)&&k!=="label"&&k!=="slot")out[k]=p[k];
+  out.system_locale=storage.locale||out.system_locale||"en-US";
+  out.referrer="";out.referring_domain="";out.referrer_current="";out.referring_domain_current="";
+  out.client_event_source=null;out.has_client_mods=false;out.client_app_state="focused";
+  if(Number(storage.buildNumber)>0)out.client_build_number=Number(storage.buildNumber);
+  else if(!out.client_build_number)out.client_build_number=675174;
+  out.client_launch_id=uuid();
+  out.launch_signature=uuid();
+  out.client_heartbeat_session_id=uuid();
+  out.installation_id=uuid();
+  out.$os=out.os;out.$browser=out.browser;out.$device=out.device||"";
+  return out;
+}
+
+function stopSatellite(sat){
+  if(!sat)return;
+  try{sat.stop=true;}catch(_e){}
+  try{if(sat.hbTimer){clearInterval(sat.hbTimer);sat.hbTimer=null;}}catch(_e2){}
+  try{
+    if(sat.ws){
+      try{sat.ws.onopen=null;sat.ws.onclose=null;sat.ws.onerror=null;sat.ws.onmessage=null;}catch(_e3){}
+      try{if(sat.ws.readyState===0||sat.ws.readyState===1)sat.ws.close(1000,"stop");}catch(_e4){}
+      sat.ws=null;
+    }
+  }catch(_e5){}
+  sat.alive=false;sat.ready=false;
+}
+
+function stopAllMulti(reason){
+  multiRunning=false;
+  multiGen++;
+  var old=satellites.slice();
+  satellites=[];
+  for(var i=0;i<old.length;i++)stopSatellite(old[i]);
+  multiStatus="stopped"+(reason?" · "+reason:"");
+  try{storage.multiOn=false;}catch(_e){}
+  log("multispoof stop",reason||"");
+  toast("multispoof stopped");
+}
+
+function liveLabels(){
+  return satellites.filter(function(s){return s&&s.alive;}).map(function(s){return s.label;});
+}
+
+function startSatellite(key, retryCount, gen){
+  retryCount=retryCount||0;
+  gen=gen==null?multiGen:gen;
+  return new Promise(function(resolve){
+    if(!multiRunning||gen!==multiGen){resolve({ok:false,error:"aborted"});return;}
+    var preset=PRESETS[key];
+    if(!preset){resolve({ok:false,error:"unknown "+key});return;}
+    var token=getAuthToken();
+    if(!token){resolve({ok:false,error:"no token"});return;}
+
+    var pr=propsFromPreset(preset);
+    var label=preset.label||key;
+    var sat={key:key,label:label,ws:null,hbTimer:null,alive:false,ready:false,stop:false,retries:retryCount,gen:gen};
+    satellites.push(sat);
+
+    var settled=false;
+    function finish(ok,err){
+      if(settled)return;
+      settled=true;
+      if(!ok){
+        stopSatellite(sat);
+        satellites=satellites.filter(function(s){return s!==sat;});
+      }
+      resolve({ok:!!ok,error:err,label:label,key:key});
+    }
+
+    var url="wss://gateway.discord.gg/?v=9&encoding=json";
+    var ws;
+    try{ws=new WebSocket(url);}catch(e){finish(false,String(e));return;}
+    sat.ws=ws;
+    var hbMs=41250;
+
+    ws.onopen=function(){log("sat open",label);};
+    ws.onerror=function(){if(!sat.ready)finish(false,"ws error");};
+    ws.onclose=function(){
+      sat.alive=false;
+      try{if(sat.hbTimer){clearInterval(sat.hbTimer);sat.hbTimer=null;}}catch(_e){}
+      if(sat.stop||!multiRunning||gen!==multiGen)return;
+      if((sat.retries|0)>=SAT_MAX_RETRY){
+        log("sat give up",label);
+        satellites=satellites.filter(function(s){return s!==sat;});
+        multiStatus=liveLabels().length?("live: "+liveLabels().join(", ")):"none live";
+        return;
+      }
+      satellites=satellites.filter(function(s){return s!==sat;});
+      setTimeout(function(){
+        if(!multiRunning||gen!==multiGen)return;
+        startSatellite(key,(sat.retries|0)+1,gen);
+      },2500);
+    };
+    ws.onmessage=function(ev){
+      if(sat.stop||gen!==multiGen)return;
+      var data;
+      try{data=JSON.parse(typeof ev.data==="string"?ev.data:"");}catch(_e){return;}
+      if(!data||typeof data!=="object")return;
+      var op=data.op,tname=data.t;
+      if(op===10){
+        hbMs=Number((data.d&&data.d.heartbeat_interval)||41250);
+        var identify={op:2,d:{
+          token:token,
+          capabilities:CAPABILITIES,
+          properties:pr,
+          compress:false,
+          presence:{status:"online",since:0,activities:[],afk:false},
+          client_state:{guild_versions:{}}
+        }};
+        try{ws.send(JSON.stringify(identify));log("sat IDENTIFY",label,pr.browser,pr.os);}catch(e){finish(false,String(e));return;}
+        try{if(sat.hbTimer)clearInterval(sat.hbTimer);}catch(_e){}
+        sat.hbTimer=setInterval(function(){
+          if(sat.stop||!ws||ws.readyState!==1||gen!==multiGen)return;
+          try{ws.send(JSON.stringify({op:1,d:null}));}catch(_e2){}
+        }, Math.max(15000, Math.floor(hbMs*0.85)));
+        return;
+      }
+      if(op===1){try{ws.send(JSON.stringify({op:1,d:null}));}catch(_e){}return;}
+      if(op===7||op===9){try{ws.close();}catch(_e){}return;}
+      if(tname==="READY"){
+        sat.alive=true;sat.ready=true;
+        log("sat READY",label);
+        multiStatus="live: "+liveLabels().join(", ");
+        finish(true);
+      }
+    };
+
+    setTimeout(function(){
+      if(!sat.ready){
+        try{if(ws&&ws.readyState<=1)ws.close();}catch(_e){}
+        finish(false,"READY timeout");
+      }
+    }, READY_TIMEOUT_MS);
+  });
+}
+
+async function startMulti(keys){
+  stopAllMulti("restart");
+  multiRunning=true;
+  multiGen++;
+  var gen=multiGen;
+  multiStatus="starting…";
+  var normed=[],seen={};
+  for(var i=0;i<(keys||[]).length;i++){
+    var k=normKey(keys[i]);
+    if(PRESETS[k]&&!seen[k]){seen[k]=1;normed.push(k);}
+  }
+  normed=normed.slice(0,MAX_SATS);
+  if(!normed.length){
+    multiRunning=false;multiStatus="no platforms";toast("pick platforms for multi");return [];
+  }
+  try{storage.multiKeys=normed;}catch(_e){}
+  toast("multispoof · "+normed.join(", "));
+  var live=[];
+  for(var j=0;j<normed.length;j++){
+    if(!multiRunning||gen!==multiGen)break;
+    var res=await startSatellite(normed[j],0,gen);
+    if(res&&res.ok)live.push(res.label||normed[j]);
+    else log("sat fail",normed[j],res&&res.error);
+    if(j<normed.length-1&&multiRunning&&gen===multiGen)
+      await new Promise(function(r){setTimeout(r,STAGGER_MS);});
+  }
+  if(gen!==multiGen)return live;
+  multiStatus=live.length?("live: "+live.join(", ")):"none stayed up";
+  try{storage.multiOn=!!live.length;}catch(_e2){}
+  toast(multiStatus+(live.length?" — Devices":""));
+  return live;
+}
+
+function toggleMultiKey(key){
+  ensure();
+  key=normKey(key);
+  if(!PRESETS[key])return;
+  var arr=Array.isArray(storage.multiKeys)?storage.multiKeys.slice():[];
+  var ix=arr.indexOf(key);
+  if(ix>=0)arr.splice(ix,1);
+  else{
+    if(arr.length>=MAX_SATS){toast("max "+MAX_SATS+" · stop one first");return;}
+    arr.push(key);
+  }
+  try{storage.multiKeys=arr;}catch(_e){}
+}
+
 function setProfile(key){if(!PRESETS[key])return;try{storage.profile=key;}catch(_e){}stamp();toast("Spoofer → "+PRESETS[key].label+" ["+PRESETS[key].slot+"]");applyLocalPlatform();setTimeout(function(){forceReconnect("profile");},150);}
 
 function restHeaders(base){
@@ -190,6 +424,7 @@ function resolveModules(){
   try{M.SessionsStore=fbs("SessionsStore")||fbp("getSessions")||fbp("getSessionId","getSessions");}catch(_e11){}
   try{M.PresenceStore=fbs("PresenceStore")||fbp("getStatus","getClientStatus")||fbp("getClientStatus","isMobileOnline");}catch(_e12){}
   try{M.UserStore=fbs("UserStore")||fbp("getCurrentUser","getUser");}catch(_e13){}
+  try{M.Auth=fbs("AuthenticationStore")||fbp("getToken")||fbp("getToken","getId");}catch(_e14){}
   log("mods GW="+!!M.GatewayStore+" NWS="+!!M.NativeWS+" Sess="+!!M.SessionsStore+" Super="+!!M.SuperProps+" Http="+!!M.Http);
 }
 
@@ -255,7 +490,7 @@ function patchHttp(){
     try{var u=patcher.before(m,Http,function(args){try{if(!args||!args.length)return;var optIdx=typeof args[0]==="string"?1:0;if(!args[optIdx]||typeof args[optIdx]!=="object"){if(optIdx===1)args[1]={headers:{}};else return;}args[optIdx].headers=restHeaders(args[optIdx].headers||{});}catch(_e){}});if(u)keep(u);}catch(_e2){}
   });
 }
-function patchJson(){var orig=JSON.stringify;JSON.stringify=function(value){try{if(value&&typeof value==="object"&&(value.op===2||value.op==="2")&&value.d&&typeof value.d==="object"&&value.d.token)value=injectOp2(value);}catch(_e){}return orig.apply(this,arguments);};keep(function(){JSON.stringify=orig;});}
+function patchJson(){var orig=_nativeStringify||JSON.stringify.bind(JSON);_nativeStringify=orig;JSON.stringify=function(value){try{if(!_injecting&&value&&typeof value==="object"&&(value.op===2||value.op==="2")&&value.d&&typeof value.d==="object"&&value.d.token)value=injectOp2(value);}catch(_e){}return orig.apply(this,arguments);};keep(function(){JSON.stringify=orig;});}
 function patchSessionsStore(){
   var store=M.SessionsStore;if(!store)return;
   if(typeof store.getSessions==="function"){var orig=store.getSessions.bind(store);store.getSessions=function(){var s=orig.apply(this,arguments);try{return rewriteSessionsMap(s);}catch(_e){return s;}};keep(function(){store.getSessions=orig;});}
@@ -315,7 +550,7 @@ function openPicker(){
 
 function onLoad(){
   try{
-    ensure();resolveModules();
+    ensureOnce();resolveModules();
     patchNative();patchWSProto(M.WSClass);
     try{if(typeof WebSocket!=="undefined")patchWSProto(WebSocket);}catch(_e){}
     patchGateway();patchSuper();patchHttp();patchJson();
@@ -328,21 +563,21 @@ function onLoad(){
       rearmAfterConnect();
     },2500);
     var p=activePreset();
-    log("4.4.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
-    toast("Spoofer 4.4.0 · "+p.label+" ["+p.slot+"]");
+    log("5.2.0 onLoad",p.label,p.slot,"build="+p.client_build_number);
+    toast("Spoofer 5.2.0 · "+p.label+" ["+p.slot+"]");
     /* fade on_ready: one boot reconnect so spoof is live without manual pick */
     if(!bootDone){
       bootDone=true;
-      setTimeout(function(){forceReconnect("boot");},1600);
+      setTimeout(function(){if(STATS.identifies===0)forceReconnect("boot");},2200);
       /* retry once if gateway was not ready */
-      setTimeout(function(){if(STATS.identifies===0){log("boot retry");forceReconnect("boot-retry");}},5000);
+      setTimeout(function(){if(STATS.identifies===0){log("boot retry");forceReconnect("boot-retry");}},7000);
     }
     setTimeout(applyLocalPlatform,2000);
     setTimeout(applyLocalPlatform,6000);
     setTimeout(function(){toast(STATS.identifies?"IDENTIFY x"+STATS.identifies+" · "+activeSlot()+" · build "+(activePreset().client_build_number||"?"):"Armed · open settings → pick device");},4500);
-  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 4.4.0 loaded (partial)");}catch(_e){}}
+  }catch(e){log("onLoad",String(e&&e.message?e.message:e));try{toast("Spoofer 5.2.0 loaded (partial)");}catch(_e){}}
 }
-function onUnload(){for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e){}}unpatches.length=0;pendingRespoof=false;bootDone=false;log("onUnload id="+STATS.identifies+" rc="+STATS.reconnects);}
+function onUnload(){try{stopAllMulti("unload");}catch(_e0){}for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e){}}unpatches.length=0;pendingRespoof=false;bootDone=false;log("onUnload id="+STATS.identifies+" rc="+STATS.reconnects);}
 
 function Settings(){
   if(!M.React){try{M.React=(metro.common&&metro.common.React)||fbp("useState","useEffect","createElement");}catch(_e){}}
@@ -350,7 +585,7 @@ function Settings(){
   if(!M.Forms){try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow");}catch(_e3){}}
   if(!M.ActionSheet){try{M.ActionSheet=fbp("showSimpleActionSheet");}catch(_e4){}}
   try{if(vendetta.storage&&vendetta.storage.useProxy)vendetta.storage.useProxy(storage);}catch(_e){}
-  ensure();
+  /* no ensure() writes every render — prevents useProxy loops */
   var React=M.React,RN=M.RN,Forms=M.Forms;
   var cur=storage.profile||"vr",label=activePreset().label,slot=activeSlot(),build=activePreset().client_build_number;
   var h=statusLine();// "+label+" → "+slot+" · build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects;
@@ -358,10 +593,36 @@ function Settings(){
     if(Forms&&Forms.FormRow){
       try{
         var kids=[];
-        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 4.4.0",subLabel:h}));
+        kids.push(React.createElement(Forms.FormRow,{label:"Spoofer 5.2.0",subLabel:h}));
         if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
         kids.push(React.createElement(Forms.FormRow,{label:"Pick device (sheet)",subLabel:"ActionSheet",onPress:openPicker}));
-        kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){applyLocalPlatform();toast("client="+activeSlot());}}));
+        
+      kids.push(React.createElement(Forms.FormRow,{label:"Multispoof (fade)",subLabel:(multiRunning?multiStatus:"off · max "+MAX_SATS+" · READY stagger")}));
+      kids.push(React.createElement(Forms.FormRow,{
+        label:multiRunning?"Stop multispoof":"Start multispoof",
+        subLabel:Array.isArray(storage.multiKeys)?storage.multiKeys.join(", "):"pick below",
+        onPress:function(){
+          if(multiRunning)stopAllMulti("user");
+          else{
+            ensure();
+            var keys=Array.isArray(storage.multiKeys)&&storage.multiKeys.length?storage.multiKeys.slice():["vr","mobile"];
+            startMulti(keys);
+          }
+        }
+      }));
+      /* toggle chips for multi keys */
+      (function(){
+        var picks=["desktop","mobile","ios","vr","web","xbox","playstation"];
+        for(var pi=0;pi<picks.length;pi++){(function(pk){
+          var on=Array.isArray(storage.multiKeys)&&storage.multiKeys.indexOf(pk)>=0;
+          kids.push(React.createElement(Forms.FormRow,{
+            label:(on?"✓ ":"○ ")+pk+(PRESETS[pk]?" · "+PRESETS[pk].slot:""),
+            subLabel:on?"in multi set":"tap to toggle",
+            onPress:function(){toggleMultiKey(pk);toast((Array.isArray(storage.multiKeys)?storage.multiKeys:[]).join(", ")||"none");}
+          }));
+        })(picks[pi]);}
+      })();
+kids.push(React.createElement(Forms.FormRow,{label:"Refresh icons",subLabel:"client="+slot,onPress:function(){applyLocalPlatform();toast("client="+activeSlot());}}));
         kids.push(React.createElement(Forms.FormRow,{label:"Diagnostics",subLabel:"GW="+!!M.GatewayStore+" NWS="+!!M.NativeWS+" Sess="+!!M.SessionsStore+" ID="+STATS.identifies+" RC="+STATS.reconnects,onPress:function(){rearmAfterConnect();toast("GW="+!!M.GatewayStore+" ID="+STATS.identifies+" RC="+STATS.reconnects+" slot="+activeSlot());}}));
         kids.push(React.createElement(Forms.FormRow,{label:"Force reconnect",subLabel:"wipe + close(4000)",onPress:function(){forceReconnect("manual");}}));
         if(Forms.FormDivider)kids.push(React.createElement(Forms.FormDivider,null));
@@ -373,7 +634,7 @@ function Settings(){
     if(RN&&(RN.ScrollView||RN.View)&&RN.Text){
       try{
         var Scroll=RN.ScrollView||RN.View,Touch=RN.TouchableOpacity||RN.Pressable||RN.View,rows=[];
-        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 4.4.0 — "+label+" → "+slot));
+        rows.push(React.createElement(RN.Text,{key:"h",style:{color:"#fff",fontSize:18,fontWeight:"700",margin:16}},"Spoofer 5.2.0 — "+label+" → "+slot));
         rows.push(React.createElement(RN.Text,{key:"s",style:{color:"#888",marginHorizontal:16,marginBottom:12}},"build "+build+" · ID "+STATS.identifies+" · RC "+STATS.reconnects));
         rows.push(React.createElement(Touch,{key:"p",onPress:openPicker,style:{padding:14,backgroundColor:"#5865F2",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Pick device")));
         rows.push(React.createElement(Touch,{key:"r",onPress:function(){applyLocalPlatform();toast("client="+activeSlot());},style:{padding:14,backgroundColor:"#3BA55D",marginHorizontal:16,borderRadius:8,marginBottom:8}},React.createElement(RN.Text,{style:{color:"#fff",textAlign:"center",fontWeight:"600"}},"Refresh icons")));

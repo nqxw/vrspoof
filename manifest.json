@@ -1,6 +1,6 @@
 {
   "name": "Spoofer",
-  "description": "Spoofer 4.4.0 by sy \u2014 Endcord. Sessions toast deduped (no loop). applyLocal throttle. fade+headers.",
+  "description": "Spoofer 5.2.0 by sy \u2014 Endcord-safe. Multispoof + IDENTIFY spoof. No stringify re-entry, Settings no write loop, soft boot reconnect, apply throttle.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_phone_24px"
   },
-  "version": "4.4.0",
-  "hash": "2f7dffd7d2c08c612f23d59e3285cd24ffe3199649185570cf25abbc9aa7364f"
+  "version": "5.2.0",
+  "hash": "eefd741a17969d92d149c01f93dd034a5c7a05e39cc8083779e121612f18aa9c"
 }
